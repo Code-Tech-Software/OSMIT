@@ -95,7 +95,10 @@ document.addEventListener('DOMContentLoaded', function () {
                 document.getElementById(`productos_bajo_min${sufijo}`).textContent = data.productos_bajo_min;
                 document.getElementById(`productos_sin_stock${sufijo}`).textContent = data.productos_sin_stock;
                 document.getElementById(`valor_total_stock${sufijo}`).textContent =
-                    `$${parseFloat(data.valor_total_stock).toFixed(2)}`;
+                    new Intl.NumberFormat('es-MX', {
+                        style: 'currency',
+                        currency: 'MXN'
+                    }).format(Number(data.valor_total_stock ?? 0));
             })
             .catch(error => console.error(`Error cargando indicadores ${sufijo}:`, error));
     }

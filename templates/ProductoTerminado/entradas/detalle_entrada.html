@@ -1,260 +1,310 @@
-
 {% extends "Base/Sidebar.html" %}
 {% load static %}
 {% load rol_tags %}
 {% block content %}
-<link rel="stylesheet" href="https://cdn.datatables.net/2.2.2/css/dataTables.dataTables.min.css">
-<link rel="stylesheet" href="{% static 'css/ProductoTerminado/detalle_entrada.css' %}">
-
-<div id="detalleEntradaPT" class="container-fluid py-4"
-     data-url-corregir="{% url 'corregir_detalle_entrada' 0 %}">
-    <!-- ENCABEZADO -->
-    <div class="d-flex justify-content-between align-items-center mb-4 gap-2">
-        <h2 class="titulo-pagina mb-0">Inventario | Detalle de Entrada</h2>
-        <a href="{% url 'historial_entradasPT' %}" class="btn btn-secondary">Regresar</a>
-    </div>
-
-    <!-- INFORMACIÓN DE LA ENTRADA -->
-    <div class="info-card mb-4">
-        <h5 class="fw-bold mb-3">Entrada #{{ entrada.id }}</h5>
-        <div class="row">
-            <div class="col-md-4 mb-3">
-                <span class="text-muted d-block">Fecha</span>
-                <strong>{{ entrada.fecha_entrada|date:"d/m/Y H:i" }}</strong>
-            </div>
-            <div class="col-md-4 mb-3">
-                <span class="text-muted d-block">Usuario</span>
-                <strong>{{ entrada.usuario.username }}</strong>
-            </div>
-            <div class="col-md-4 mb-3">
-                <span class="text-muted d-block">Nota</span>
-                <strong>{{ entrada.nota|default:"-" }}</strong>
-            </div>
+    <link rel="stylesheet"
+          href="https://cdn.datatables.net/2.2.2/css/dataTables.dataTables.min.css">
+    <link rel="stylesheet"
+          href="{% static 'css/ProductoTerminado/detalle_entrada.css' %}">
+    <div id="detalleEntradaPT"
+         class="container-fluid py-4"
+         data-url-corregir="{% url 'corregir_detalle_entrada' 0 %}">
+        <!-- ENCABEZADO -->
+        <div class="d-flex justify-content-between align-items-center mb-4 gap-2">
+            <h2 class="titulo-pagina mb-0">Inventario | Detalle de Entrada</h2>
+            <a href="{% url 'historial_entradasPT' %}" class="btn btn-secondary">Regresar</a>
         </div>
-    </div>
-
-    <!-- PRODUCTOS -->
-    <div class="tabla-card">
-        <h5 class="fw-bold mb-3">Productos ingresados</h5>
-        <div class="table-responsive">
-            <table id="detalleEntradaTable" class="table table-hover align-middle text-center w-100">
-                <thead>
-                    <tr>
-                        <th>Producto</th>
-                        <th>Presentación</th>
-                        <th>Cantidad</th>
-                        {% if es_hoy and not user|has_role:"Recursos Humanos" %}
-                        <th>Acciones</th>
-                        {% endif %}
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for detalle in detalles %}
-                    <tr>
-                        <td class="text-start fw-semibold">
-                            {{ detalle.producto_variacion.producto.nombre }}
-                        </td>
-                        <td>{{ detalle.producto_variacion.presentacion.nombre }}</td>
-                        <td>{{ detalle.cantidad }}</td>
-                        {% if es_hoy and not user|has_role:"Recursos Humanos" %}
-                        <td>
-                            <button type="button" class="btn btn-warning btn-sm"
-                                    data-bs-toggle="modal" data-bs-target="#modalCorreccion"
-                                    data-detalle-id="{{ detalle.id }}"
-                                    data-producto="{{ detalle.producto_variacion.producto.nombre }}"
-                                    data-presentacion="{{ detalle.producto_variacion.presentacion.nombre }}"
-                                    data-cantidad="{{ detalle.cantidad }}">
-                                Corregir
-                            </button>
-                        </td>
-                        {% endif %}
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    <!-- HISTORIAL DE CORRECCIONES -->
-    {% if correcciones %}
-    <div class="tabla-card mt-4">
-        <h5 class="fw-bold mb-3">Historial de correcciones</h5>
-        <div class="table-responsive">
-            <table id="correccionesTable" class="table table-hover align-middle text-center w-100">
-                <thead>
-                    <tr>
-                        <th>Fecha</th>
-                        <th>Tipo</th>
-                        <th>Producto anterior</th>
-                        <th>Producto nuevo</th>
-                        <th>Cantidad anterior</th>
-                        <th>Cantidad nueva</th>
-                        <th>Usuario</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for correccion in correcciones %}
-                    <tr>
-                        <td data-order="{{ correccion.fecha_correccion|date:'Y-m-d H:i:s' }}">
-                            {{ correccion.fecha_correccion|date:"d/m/Y H:i" }}
-                        </td>
-                        <td>
-                            {% if correccion.tipo_correccion == "producto" %}
-                            <span class="badge bg-primary">Cambio de producto</span>
-                            {% elif correccion.tipo_correccion == "cantidad" %}
-                            <span class="badge bg-warning text-dark">Cambio de cantidad</span>
-                            {% elif correccion.tipo_correccion == "eliminar" %}
-                            <span class="badge bg-danger">Producto eliminado</span>
-                            {% endif %}
-                        </td>
-                        <td class="text-start">
-                            {% if correccion.producto_anterior %}
-                                {{ correccion.producto_anterior.producto.nombre }}
-                                — {{ correccion.producto_anterior.presentacion.nombre }}
-                            {% else %}
-                                -
-                            {% endif %}
-                        </td>
-                        <td class="text-start">
-                            {% if correccion.tipo_correccion == "eliminar" %}
-                                <span class="text-danger fw-semibold">Eliminado</span>
-                            {% elif correccion.producto_nuevo %}
-                                {{ correccion.producto_nuevo.producto.nombre }}
-                                — {{ correccion.producto_nuevo.presentacion.nombre }}
-                            {% else %}
-                                -
-                            {% endif %}
-                        </td>
-                        <td>{{ correccion.cantidad_anterior|default_if_none:"-" }}</td>
-                        <td>
-                            {% if correccion.tipo_correccion == "eliminar" %}
-                                <span class="text-danger">0</span>
-                            {% else %}
-                                {{ correccion.cantidad_nueva|default_if_none:"-" }}
-                            {% endif %}
-                        </td>
-                        <td>{{ correccion.usuario.username|default:"Usuario eliminado" }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-    {% endif %}
-</div>
-
-<!-- MODAL DE CORRECCIONES -->
-{% if es_hoy and not user|has_role:"Recursos Humanos" %}
-<div class="modal fade modal-entrada-pt" id="modalCorreccion" tabindex="-1"
-     aria-labelledby="modalCorreccionLabel" aria-hidden="true">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title" id="modalCorreccionLabel">Corregir producto</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
-            </div>
-            <div class="modal-body">
-                <!-- PRODUCTO ACTUAL -->
-                <div class="mb-3">
-                    <strong>Producto:</strong> <span id="correccionProducto"></span><br>
-                    <strong>Presentación:</strong> <span id="correccionPresentacion"></span><br>
-                    <strong>Cantidad actual:</strong> <span id="correccionCantidad"></span>
+        <!-- INFORMACIÓN DE LA ENTRADA -->
+        <div class="info-card mb-4">
+            <h5 class="fw-bold mb-3">Entrada #{{ entrada.id }}</h5>
+            <div class="row">
+                <div class="col-md-4 mb-3">
+                    <span class="text-muted d-block">Fecha</span>
+                    <strong>{{ entrada.fecha_entrada|date:"d/m/Y H:i" }}</strong>
                 </div>
-                <hr>
-
-                <!-- OPCIONES -->
-                <div id="opcionesCorreccion">
-                    <p class="fw-semibold">¿Qué desea corregir?</p>
-                    <div class="d-grid gap-2">
-                        <button type="button" class="btn btn-outline-primary" id="btnCorregirProducto">
-                            Producto incorrecto
-                        </button>
-                        <button type="button" class="btn btn-outline-warning" id="btnCorregirCantidad">
-                            Cantidad incorrecta
-                        </button>
-                        <button type="button" class="btn btn-outline-danger" id="btnEliminarProducto">
-                            Eliminar producto
-                        </button>
-                    </div>
+                <div class="col-md-4 mb-3">
+                    <span class="text-muted d-block">Usuario</span>
+                    <strong>{{ entrada.usuario.username }}</strong>
                 </div>
-
-                <!-- CAMBIO DE PRODUCTO -->
-                <div id="correccionProductoContainer" class="d-none">
-                    <p class="fw-semibold mb-3">Seleccione el producto correcto</p>
-                    <form id="formCorreccionProducto" method="POST">
-                        {% csrf_token %}
-                        <input type="hidden" name="tipo_correccion" value="producto">
-                        <div class="mb-3">
-                            <label for="productoNuevoSelect" class="form-label">
-                                Producto y presentación
-                            </label>
-                            <select id="productoNuevoSelect" name="producto_nuevo_id"
-                                    class="form-select" required>
-                                <option value="">Seleccione una opción</option>
-                                {% for variacion in variaciones %}
-                                <option value="{{ variacion.id }}">
-                                    {{ variacion.producto.nombre }} — {{ variacion.presentacion.nombre }}
-                                </option>
-                                {% endfor %}
+                <div class="col-md-4 mb-3">
+                    <span class="text-muted d-block">Nota</span>
+                    <strong>{{ entrada.nota|default:"-" }}</strong>
+                </div>
+            </div>
+        </div>
+        <!-- PRODUCTOS -->
+        <div class="tabla-card">
+            <h5 class="fw-bold mb-3">Productos ingresados</h5>
+            <div class="table-responsive">
+                <table id="detalleEntradaTable"
+                       class="table table-hover align-middle text-center w-100">
+                    <thead>
+                        <tr>
+                            <th>Producto</th>
+                            <th>Presentación</th>
+                            <th>Cantidad</th>
+                            {% if es_hoy and not user|has_role:"Recursos Humanos" %}
+                                <th>Acciones</th>
+                            {% endif %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for detalle in detalles %}
+                            <tr>
+                                <td class="text-start fw-semibold">{{ detalle.producto_variacion.producto.nombre }}</td>
+                                <td>{{ detalle.producto_variacion.presentacion.nombre }}</td>
+                                <td>{{ detalle.cantidad }}</td>
+                                {% if es_hoy and not user|has_role:"Recursos Humanos" %}
+                                    <td>
+                                        <button type="button"
+                                                class="btn btn-warning btn-sm"
+                                                data-bs-toggle="modal"
+                                                data-bs-target="#modalCorreccion"
+                                                data-detalle-id="{{ detalle.id }}"
+                                                data-producto="{{ detalle.producto_variacion.producto.nombre }}"
+                                                data-presentacion="{{ detalle.producto_variacion.presentacion.nombre }}"
+                                                data-cantidad="{{ detalle.cantidad }}">Corregir</button>
+                                    </td>
+                                {% endif %}
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <!-- AGREGAR PRODUCTO A LA ENTRADA -->
+        {% if es_hoy and not user|has_role:"Recursos Humanos" %}
+            <div class="tabla-card mt-4">
+                <h5 class="fw-bold mb-3">Agregar producto a la entrada</h5>
+                <form method="post"
+                      action="{% url 'agregar_producto_entrada' entrada.id %}"
+                      id="formAgregarProductoEntrada">
+                    {% csrf_token %}
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label for="productoAgregarSelect" class="form-label">Producto</label>
+                            <select id="productoAgregarSelect" class="form-select" required>
+                                <option value="">Seleccionar producto...</option>
                             </select>
                         </div>
-                        <div class="d-flex justify-content-between">
-                            <button type="button" class="btn btn-secondary" id="btnVolverCorrecciones">
-                                Regresar
-                            </button>
-                            <button type="submit" class="btn btn-primary" id="btnConfirmarProducto">
-                                Corregir producto
-                            </button>
+                        <div class="col-md-4">
+                            <label for="variacionAgregarSelect" class="form-label">Presentación</label>
+                            <select name="producto_variacion_id"
+                                    id="variacionAgregarSelect"
+                                    class="form-select"
+                                    required
+                                    disabled>
+                                <option value="">Primero selecciona un producto</option>
+                            </select>
                         </div>
-                    </form>
-                </div>
-
-                <!-- CAMBIO DE CANTIDAD -->
-                <div id="correccionCantidadContainer" class="d-none">
-                    <p class="fw-semibold mb-3">Modificar cantidad</p>
-                    <form id="formCorreccionCantidad" method="POST">
-                        {% csrf_token %}
-                        <input type="hidden" name="tipo_correccion" value="cantidad">
-                        <div class="mb-3">
-                            <label for="cantidadNuevaInput" class="form-label">Nueva cantidad</label>
-                            <input type="number" id="cantidadNuevaInput" name="cantidad_nueva"
-                                   class="form-control cantidad-correccion" min="0.01" step="0.01" required>
+                        <div class="col-md-2">
+                            <label for="cantidadAgregarEntrada" class="form-label">Cantidad</label>
+                            <input type="number"
+                                   name="cantidad"
+                                   id="cantidadAgregarEntrada"
+                                   min="0.01"
+                                   step="0.01"
+                                   class="form-control"
+                                   required>
                         </div>
-                        <div class="d-flex justify-content-between">
-                            <button type="button" class="btn btn-secondary" id="btnVolverCantidad">
-                                Regresar
-                            </button>
-                            <button type="submit" class="btn btn-warning">Corregir cantidad</button>
+                        <div class="col-md-2 d-flex align-items-end">
+                            <button type="submit" class="btn btn-success w-100">Agregar</button>
                         </div>
-                    </form>
-                </div>
-
-                <!-- ELIMINAR PRODUCTO -->
-                <div id="eliminarProductoContainer" class="d-none">
-                    <p class="mb-3">
-                        ¿Está seguro de que desea eliminar este producto de la entrada?
-                    </p>
-                    <div class="alert alert-warning">
-                        Esta acción revertirá en el inventario la cantidad registrada en este movimiento.
                     </div>
-                    <form id="formEliminarProducto" method="POST">
-                        {% csrf_token %}
-                        <input type="hidden" name="tipo_correccion" value="eliminar">
-                        <div class="d-flex justify-content-between">
-                            <button type="button" class="btn btn-secondary" id="btnVolverEliminar">
-                                Regresar
-                            </button>
-                            <button type="submit" class="btn btn-danger">Eliminar producto</button>
+                </form>
+                <select id="catalogoVariacionesEntrada"
+                        class="d-none"
+                        aria-hidden="true"
+                        tabindex="-1">
+                    {% for variacion in variaciones %}
+                        <option value="{{ variacion.id }}"
+                                data-producto-id="{{ variacion.producto.id }}"
+                                data-producto="{{ variacion.producto.nombre }}"
+                                data-presentacion="{{ variacion.presentacion.nombre }}"></option>
+                    {% endfor %}
+                </select>
+            </div>
+        {% endif %}
+        <!-- HISTORIAL DE CORRECCIONES -->
+        {% if correcciones %}
+            <div class="tabla-card mt-4">
+                <h5 class="fw-bold mb-3">Historial de correcciones</h5>
+                <div class="table-responsive">
+                    <table id="correccionesTable"
+                           class="table table-hover align-middle text-center w-100">
+                        <thead>
+                            <tr>
+                                <th>Fecha</th>
+                                <th>Tipo</th>
+                                <th>Producto anterior</th>
+                                <th>Producto nuevo</th>
+                                <th>Cantidad anterior</th>
+                                <th>Cantidad nueva</th>
+                                <th>Usuario</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for correccion in correcciones %}
+                                <tr>
+                                    <td data-order="{{ correccion.fecha_correccion|date:'Y-m-d H:i:s' }}">
+                                        {{ correccion.fecha_correccion|date:"d/m/Y H:i" }}
+                                    </td>
+                                    <td>
+                                        {% if correccion.tipo_correccion == "producto" %}
+                                            <span class="badge bg-primary">Cambio de producto</span>
+                                        {% elif correccion.tipo_correccion == "cantidad" %}
+                                            <span class="badge bg-warning text-dark">Cambio de cantidad</span>
+                                        {% elif correccion.tipo_correccion == "eliminar" %}
+                                            <span class="badge bg-danger">Producto eliminado</span>
+                                        {% elif correccion.tipo_correccion == "agregar" %}
+                                            <span class="badge bg-success">Producto agregado</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-start">
+                                        {% if correccion.producto_anterior %}
+                                            {{ correccion.producto_anterior.producto.nombre }} — {{ correccion.producto_anterior.presentacion.nombre }}
+                            {% else %}-{% endif %}
+                                </td>
+                                <td class="text-start">
+                                    {% if correccion.tipo_correccion == "eliminar" %}
+                                        <span class="text-danger fw-semibold">Eliminado</span>
+                                    {% elif correccion.producto_nuevo %}
+                                        {{ correccion.producto_nuevo.producto.nombre }} — {{ correccion.producto_nuevo.presentacion.nombre }}
+                            {% else %}-{% endif %}
+                                </td>
+                                <td>{{ correccion.cantidad_anterior|default_if_none:"-" }}</td>
+                                <td>
+                                    {% if correccion.tipo_correccion == "eliminar" %}
+                                        <span class="text-danger">0</span>
+                                    {% else %}
+                                        {{ correccion.cantidad_nueva|default_if_none:"-" }}
+                                    {% endif %}
+                                </td>
+                                <td>{{ correccion.usuario.username|default:"Usuario eliminado" }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+    <!-- MODAL DE CORRECCIONES -->
+    {% if es_hoy and not user|has_role:"Recursos Humanos" %}
+        <div class="modal fade modal-entrada-pt"
+             id="modalCorreccion"
+             tabindex="-1"
+             aria-labelledby="modalCorreccionLabel"
+             aria-hidden="true">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="modalCorreccionLabel">Corregir producto</h5>
+                        <button type="button"
+                                class="btn-close"
+                                data-bs-dismiss="modal"
+                                aria-label="Cerrar"></button>
+                    </div>
+                    <div class="modal-body">
+                        <!-- PRODUCTO ACTUAL -->
+                        <div class="mb-3">
+                            <strong>Producto:</strong> <span id="correccionProducto"></span>
+                            <br>
+                            <strong>Presentación:</strong> <span id="correccionPresentacion"></span>
+                            <br>
+                            <strong>Cantidad actual:</strong> <span id="correccionCantidad"></span>
                         </div>
-                    </form>
+                        <hr>
+                        <!-- OPCIONES -->
+                        <div id="opcionesCorreccion">
+                            <p class="fw-semibold">¿Qué desea corregir?</p>
+                            <div class="d-grid gap-2">
+                                <button type="button"
+                                        class="btn btn-outline-primary"
+                                        id="btnCorregirProducto">Producto incorrecto</button>
+                                <button type="button"
+                                        class="btn btn-outline-warning"
+                                        id="btnCorregirCantidad">Cantidad incorrecta</button>
+                                <button type="button"
+                                        class="btn btn-outline-danger"
+                                        id="btnEliminarProducto">Eliminar producto</button>
+                            </div>
+                        </div>
+                        <!-- CAMBIO DE PRODUCTO -->
+                        <div id="correccionProductoContainer" class="d-none">
+                            <p class="fw-semibold mb-3">Seleccione el producto correcto</p>
+                            <form id="formCorreccionProducto" method="post">
+                                {% csrf_token %}
+                                <input type="hidden" name="tipo_correccion" value="producto">
+                                <div class="mb-3">
+                                    <label for="productoNuevoSelect" class="form-label">Producto y presentación</label>
+                                    <select id="productoNuevoSelect"
+                                            name="producto_nuevo_id"
+                                            class="form-select"
+                                            required>
+                                        <option value="">Seleccione una opción</option>
+                                        {% for variacion in variaciones %}
+                                            <option value="{{ variacion.id }}">{{ variacion.producto.nombre }} — {{ variacion.presentacion.nombre }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="d-flex justify-content-between">
+                                    <button type="button"
+                                            class="btn btn-secondary"
+                                            id="btnVolverCorrecciones">Regresar</button>
+                                    <button type="submit"
+                                            class="btn btn-primary"
+                                            id="btnConfirmarProducto">Corregir producto</button>
+                                </div>
+                            </form>
+                        </div>
+                        <!-- CAMBIO DE CANTIDAD -->
+                        <div id="correccionCantidadContainer" class="d-none">
+                            <p class="fw-semibold mb-3">Modificar cantidad</p>
+                            <form id="formCorreccionCantidad" method="post">
+                                {% csrf_token %}
+                                <input type="hidden" name="tipo_correccion" value="cantidad">
+                                <div class="mb-3">
+                                    <label for="cantidadNuevaInput" class="form-label">Nueva cantidad</label>
+                                    <input type="number"
+                                           id="cantidadNuevaInput"
+                                           name="cantidad_nueva"
+                                           class="form-control cantidad-correccion"
+                                           min="0.01"
+                                           step="0.01"
+                                           required>
+                                </div>
+                                <div class="d-flex justify-content-between">
+                                    <button type="button"
+                                            class="btn btn-secondary"
+                                            id="btnVolverCantidad">Regresar</button>
+                                    <button type="submit" class="btn btn-warning">Corregir cantidad</button>
+                                </div>
+                            </form>
+                        </div>
+                        <!-- ELIMINAR PRODUCTO -->
+                        <div id="eliminarProductoContainer" class="d-none">
+                            <p class="mb-3">¿Está seguro de que desea eliminar este producto de la entrada?</p>
+                            <div class="alert alert-warning">
+                                Esta acción revertirá en el inventario la cantidad registrada en este movimiento.
+                            </div>
+                            <form id="formEliminarProducto" method="post">
+                                {% csrf_token %}
+                                <input type="hidden" name="tipo_correccion" value="eliminar">
+                                <div class="d-flex justify-content-between">
+                                    <button type="button"
+                                            class="btn btn-secondary"
+                                            id="btnVolverEliminar">Regresar</button>
+                                    <button type="submit" class="btn btn-danger">Eliminar producto</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
-    </div>
-</div>
-{% endif %}
-
-<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="https://cdn.datatables.net/2.2.2/js/dataTables.min.js"></script>
-<script src="{% static 'js/ProductoTerminado/detalle_entrada.js' %}"></script>
+    {% endif %}
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.datatables.net/2.2.2/js/dataTables.min.js"></script>
+    <script src="{% static 'js/ProductoTerminado/detalle_entrada.js' %}"></script>
 {% endblock %}

@@ -19,7 +19,9 @@ urlpatterns = [
     path('productos/eliminar/<int:pk>/', views.eliminar_producto, name='eliminar_productoPT'),
 
     path("entradas/detalle/<int:detalle_id>/corregir/",views.corregir_detalle_entrada,name="corregir_detalle_entrada"),
+    path("entrada/<int:entrada_id>/agregar-producto/", views.agregar_producto_entrada, name="agregar_producto_entrada"),
     path("salidas/detalle/<int:detalle_id>/corregir/",views.corregir_detalle_salida,name="corregir_detalle_salida"),
+    path("salida/<int:salida_id>/agregar-producto/", views.agregar_producto_salida, name="agregar_producto_salida"),
 
     # Ruras para presentacion de producto terminado
     path('listaPresentacionPT/', views.lista_presentaciones, name='lista_presentaciones'),

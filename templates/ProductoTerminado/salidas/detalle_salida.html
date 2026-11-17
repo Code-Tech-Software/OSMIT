@@ -110,6 +110,59 @@
                 </table>
             </div>
         </div>
+        <!-- AGREGAR PRODUCTO A LA SALIDA -->
+        {% if es_hoy and not user|has_role:"Recursos Humanos" %}
+            <div class="tabla-card mt-4">
+                <h5 class="fw-bold mb-3">Agregar producto a la salida</h5>
+                <form method="post"
+                      action="{% url 'agregar_producto_salida' salida.id %}"
+                      id="formAgregarProductoSalida">
+                    {% csrf_token %}
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label for="productoAgregarSelect" class="form-label">Producto</label>
+                            <select id="productoAgregarSelect" class="form-select" required>
+                                <option value="">Seleccionar producto...</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label for="variacionAgregarSelect" class="form-label">Presentación</label>
+                            <select name="producto_variacion_id"
+                                    id="variacionAgregarSelect"
+                                    class="form-select"
+                                    required
+                                    disabled>
+                                <option value="">Primero selecciona un producto</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label for="cantidadAgregarSalida" class="form-label">Cantidad</label>
+                            <input type="number"
+                                   name="cantidad"
+                                   id="cantidadAgregarSalida"
+                                   min="0.01"
+                                   step="0.01"
+                                   class="form-control"
+                                   required>
+                        </div>
+                        <div class="col-md-2 d-flex align-items-end">
+                            <button type="submit" class="btn btn-success w-100">Agregar</button>
+                        </div>
+                    </div>
+                </form>
+                <select id="catalogoVariacionesSalida"
+                        class="d-none"
+                        aria-hidden="true"
+                        tabindex="-1">
+                    {% for variacion in variaciones %}
+                        <option value="{{ variacion.id }}"
+                                data-producto-id="{{ variacion.producto.id }}"
+                                data-producto="{{ variacion.producto.nombre }}"
+                                data-presentacion="{{ variacion.presentacion.nombre }}"></option>
+                    {% endfor %}
+                </select>
+            </div>
+        {% endif %}
         <!-- HISTORIAL DE CORRECCIONES -->
         {% if correcciones %}
             <div class="tabla-card mt-4">
@@ -141,6 +194,8 @@
                                             <span class="badge bg-warning text-dark">Cambio de cantidad</span>
                                         {% elif correccion.tipo_correccion == "eliminar" %}
                                             <span class="badge bg-danger">Producto eliminado</span>
+                                        {% elif correccion.tipo_correccion == "agregar" %}
+                                            <span class="badge bg-success">Producto agregado</span>
                                         {% endif %}
                                     </td>
                                     <td class="text-start">
@@ -185,7 +240,8 @@
                         {% csrf_token %}
                         <input type="hidden" name="accion" value="editar_nota">
                         <div class="modal-header">
-                            <h5 class="modal-title fw-bold" id="modalEditarNotaLabel">Editar nota de salida #{{ salida.id }}</h5>
+                            <h5 class="modal-title fw-bold"
+                                id="modalEditarNotaLabel">Editar nota de salida #{{ salida.id }}</h5>
                             <button type="button"
                                     class="btn-close"
                                     data-bs-dismiss="modal"
@@ -247,7 +303,9 @@
                                 <button type="button"
                                         class="btn btn-outline-warning"
                                         id="btnCorregirCantidad">Cantidad incorrecta</button>
-                                <button type="button" class="btn btn-outline-danger" id="btnEliminarProducto">Eliminar producto</button>
+                                <button type="button"
+                                        class="btn btn-outline-danger"
+                                        id="btnEliminarProducto">Eliminar producto</button>
                             </div>
                         </div>
                         <div id="correccionProductoContainer" class="d-none">

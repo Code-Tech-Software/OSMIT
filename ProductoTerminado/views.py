@@ -1,62 +1,69 @@
-import decimal
-
-from django.http import HttpResponseForbidden, JsonResponse
-from django.shortcuts import render, redirect, get_object_or_404
-from django.utils import timezone
-from django.contrib.auth.decorators import login_required
-from ProductoGranel.models import User, PedidoProduccion
-from appMovil.models import MiniBodega, MiniBodegaDetalle, PedidoReabastecimiento
-from . import models
-from .forms import ProductoTerminadoForm, EntradaForm, ProductoVariacionForm
-from .models import PresentacionProductoTerminado, ProductoTerminado, EntradaPTerminado, DetalleEntradaPTerminado, ProductoVariacion, CorreccionPTerminado
-from decimal import Decimal
-from django.contrib import messages
-from django.shortcuts import render, redirect
-from django.utils import timezone
-from django.contrib.auth.decorators import login_required
-from .forms import SalidaForm
-from .models import ProductoTerminado, SalidaPTerminado, DetalleSalidaPTerminado
-from decimal import Decimal, InvalidOperation
-from django.contrib.messages import get_messages
-from django.db.models import Sum, F, DecimalField, ExpressionWrapper
-from django.http import JsonResponse
-from django.shortcuts import get_object_or_404
+# Librerías estándar de Python
 import csv
 import datetime
-from django.http import HttpResponse, HttpResponseBadRequest
-from django.db.models import Sum
-from .models import DetalleSalidaPTerminado, ProductoTerminado,CorteInventarioPTerminado,DetalleCorteInventarioPTerminado
-from django.forms import inlineformset_factory
-from django.db import transaction
-from .forms import ProductoVariacionBaseFormSet, CorteInventarioPTerminadoForm
-from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth.decorators import login_required
-from .models import ProductoTerminado
-from .forms import ProductoTerminadoForm
-from django.contrib.auth.decorators import login_required
-from django.shortcuts import render
-from django.db.models import Q
-from django.urls import reverse
-from Usuario.decorators import requiere_roles,solo_administrador
-from django.views.decorators.http import require_POST
-from django.db.models import Exists, OuterRef
+import decimal
 import io
 import re
 from collections import defaultdict
 from datetime import datetime, timedelta
-from decimal import Decimal
-from django.http import HttpResponse, HttpResponseBadRequest
-from django.shortcuts import render
-from django.utils import timezone
+from decimal import Decimal, InvalidOperation
+from xml.sax.saxutils import escape
+
+# Django
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Q
-from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, PageBreak, KeepTogether
+from django.contrib.messages import get_messages
+from django.db import transaction
+from django.db.models import (
+    Case, DecimalField, Exists, ExpressionWrapper, F,
+    IntegerField, OuterRef, Q, Sum, Value, When
+)
+from django.db.models.functions import TruncDate
+from django.forms import inlineformset_factory
+from django.http import (
+    HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
+)
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.timezone import now
+from django.views.decorators.http import require_POST
+
+# Django REST Framework
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+
+# ReportLab
 from reportlab.lib import colors
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A3, landscape
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from xml.sax.saxutils import escape
+from reportlab.platypus import (
+    KeepTogether, PageBreak, Paragraph, SimpleDocTemplate,
+    Spacer, Table, TableStyle
+)
+
+# Aplicaciones del proyecto
+from ProductoGranel.models import PedidoProduccion, User
+from Usuario.decorators import requiere_roles, solo_administrador
+from appMovil.models import MiniBodega, MiniBodegaDetalle, PedidoReabastecimiento
+
+# Formularios de Producto Terminado
+from .forms import (
+    CorteInventarioPTerminadoForm, EntradaForm, PresentacionProductoTerminadoForm,
+    ProductoTerminadoForm, ProductoVariacionBaseFormSet,
+    ProductoVariacionForm, SalidaForm
+)
+
+# Modelos de Producto Terminado
+from .models import (
+    CorreccionPTerminado, CorteInventarioPTerminado,
+    DetalleCorteInventarioPTerminado, DetalleEntradaPTerminado,
+    DetalleSalidaPTerminado, EntradaPTerminado,
+    PresentacionProductoTerminado, ProductoTerminado,
+    ProductoVariacion, SalidaPTerminado
+)
 
 
 
@@ -64,6 +71,48 @@ from xml.sax.saxutils import escape
 @requiere_roles("Producto Terminado")
 @transaction.atomic
 def agregar_producto(request):
+    """
+    Registra un producto terminado junto con sus variaciones y existencias iniciales.
+
+    Utiliza un formulario principal para capturar los datos del producto y
+    un formset para registrar sus variaciones, incluyendo presentaciones,
+    imágenes y cantidades de inventario.
+
+    Al recibir una solicitud POST, valida y guarda el producto junto con
+    sus variaciones. Por cada variación con stock mayor a cero, genera
+    automáticamente una entrada de producto terminado y su detalle,
+    permitiendo conservar el historial de las existencias iniciales.
+
+    Toda la operación se ejecuta dentro de una transacción atómica para
+    garantizar la integridad de los registros.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP que contiene los datos
+            del producto, sus variaciones y los archivos adjuntos.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de registro mediante GET
+            o cuando existen errores de validación.
+
+        HttpResponseRedirect: Redirige al listado de productos terminados
+            cuando el registro se completa correctamente.
+
+    Ejemplo de datos POST:
+        nombre: "Pistache"
+        categoria: "2"
+        variaciones-TOTAL_FORMS: "2"
+        variaciones-INITIAL_FORMS: "0"
+        variaciones-0-presentacion: "1"
+        variaciones-0-stock: "50"
+        variaciones-1-presentacion: "2"
+        variaciones-1-stock: "30"
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado.
+        - Las variaciones con stock igual a cero no generan entradas.
+        - Los errores de validación se muestran mediante mensajes.
+        - Las imágenes se procesan mediante request.FILES.
+    """
     # Definimos el formset
     ProductoVariacionFormSet = inlineformset_factory(
         ProductoTerminado,
@@ -132,8 +181,40 @@ def agregar_producto(request):
 @requiere_roles("Producto Terminado", "Recursos Humanos")
 def listar_productos(request):
     """
-    Muestra un listado agrupado con todas las variaciones de productos
-    terminados, respetando los switches de estado y orden de ruta.
+    Muestra un listado agrupado con todas las variaciones de productos terminados.
+    Consulta las variaciones de productos junto con sus presentaciones,
+    permitiendo mostrar unicamente productos activos o incluir todos 
+    los registrados. Tambien permite aplicar un orden personalizado
+    de productos o utilizar el orden alfabetico.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP con los parámetros
+            opcionales 'mostrar_todos' y 'orden'.
+
+    Returns:
+        HttpResponse: Renderiza el template de listado de productos
+            terminados con las variaciones y los filtros seleccionados.
+
+    Ejemplo GET:
+        ?mostrar_todos=1&orden=personalizado
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado
+          o Recursos Humanos.
+        - Por defecto, muestra únicamente productos activos.
+        - El parámetro 'mostrar_todos=1' incluye productos inactivos.
+        - El parámetro 'orden=personalizado' aplica el orden
+          predefinido de productos.
+        - Sin orden personalizado, organiza los productos
+          alfabéticamente.
+        - Las presentaciones mantienen un orden fijo en ambos casos.
+        - Normaliza los nombres a mayúsculas y elimina espacios
+          adicionales para realizar las comparaciones.
+        - Los productos y presentaciones no incluidos en los
+          órdenes personalizados se colocan después de los definidos.
+        - Utiliza select_related() para consultar las relaciones
+          de producto y presentación.
+        - No modifica los productos ni sus existencias.
     """
     mostrar_todos = request.GET.get('mostrar_todos') == '1'
     usar_orden_personalizado = request.GET.get('orden') == 'personalizado'
@@ -214,13 +295,37 @@ def listar_productos(request):
         'usar_orden_personalizado': usar_orden_personalizado
     })
 
-from django.db.models import Case, When, Value, IntegerField
 
 @login_required
 @requiere_roles("Producto Terminado")
 def editar_producto(request, pk):
     """
-    Permite editar un producto existente y sus variaciones.
+    Permite editar un producto terminado existente y sus variaciones.
+
+    Obtiene el producto seleccionado, organiza sus variaciones según
+    un orden fijo de presentaciones y utiliza un formulario principal
+    junto con un formset para administrar sus datos.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST con los datos
+            del producto y sus variaciones.
+        pk (int): Identificador del producto terminado que se editará.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de edición del producto.
+        HttpResponseRedirect: Redirige al listado de productos cuando
+            los formularios se guardan correctamente.
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado.
+        - Ordena las variaciones según las presentaciones definidas.
+        - Las presentaciones no incluidas en el orden personalizado
+          se colocan después de las establecidas.
+        - Utiliza un formset que permite editar y eliminar variaciones.
+        - No agrega formularios adicionales vacíos (extra=0).
+        - Valida el formulario principal y el formset antes de guardar.
+        - Muestra mensajes de éxito o error según el resultado.
+        - En solicitudes GET, muestra los datos existentes.
     """
     producto = get_object_or_404(ProductoTerminado, pk=pk)
 
@@ -231,65 +336,36 @@ def editar_producto(request, pk):
         "Minis", "Chico", "Mediano", "Grande", "250g", "500g",
         "1kg", "Kiosko", "Grande 150g", "Grande 140g", "Pieza"
     ]
-
     orden_case = Case(
-        *[
-            When(presentacion__nombre__iexact=nombre, then=Value(i))
-            for i, nombre in enumerate(orden_presentaciones)
-        ],
-        default=Value(9999),
-        output_field=IntegerField()
+        *[When(presentacion__nombre__iexact=nombre, then=Value(i)) for i, nombre in enumerate(orden_presentaciones)],
+        default=Value(9999), output_field=IntegerField()
     )
-
-    variaciones_ordenadas = ProductoVariacion.objects.filter(
-        producto=producto
-    ).order_by(
-        orden_case,
-        'presentacion__nombre',
-        'id'
+    variaciones_ordenadas = ProductoVariacion.objects.filter(producto=producto).order_by(
+        orden_case, 'presentacion__nombre', 'id'
     )
 
     # =========================================================
     # FORMSET DE VARIACIONES
     # =========================================================
     VariacionFormSet = inlineformset_factory(
-        ProductoTerminado,
-        ProductoVariacion,
-        form=ProductoVariacionForm,
-        formset=ProductoVariacionBaseFormSet,
-        extra=0,
-        can_delete=True
+        ProductoTerminado, ProductoVariacion, form=ProductoVariacionForm,
+        formset=ProductoVariacionBaseFormSet, extra=0, can_delete=True
     )
 
     if request.method == 'POST':
-        form = ProductoTerminadoForm(
-            request.POST, request.FILES, instance=producto
-        )
-        formset = VariacionFormSet(
-            request.POST,
-            instance=producto,
-            queryset=variaciones_ordenadas
-        )
+        form = ProductoTerminadoForm(request.POST, request.FILES, instance=producto)
+        formset = VariacionFormSet(request.POST, instance=producto, queryset=variaciones_ordenadas)
 
         if form.is_valid() and formset.is_valid():
             form.save()
             formset.save()
-            messages.success(
-                request,
-                "Producto y variaciones actualizados correctamente."
-            )
+            messages.success(request, "Producto y variaciones actualizados correctamente.")
             return redirect('listar_productosPT')
         else:
-            messages.error(
-                request,
-                "No se pudo guardar. Por favor, revisa los errores."
-            )
+            messages.error(request, "No se pudo guardar. Por favor, revisa los errores.")
     else:
         form = ProductoTerminadoForm(instance=producto)
-        formset = VariacionFormSet(
-            instance=producto,
-            queryset=variaciones_ordenadas
-        )
+        formset = VariacionFormSet(instance=producto, queryset=variaciones_ordenadas)
 
     return render(request, 'ProductoTerminado/productos/editar_producto.html', {
         'form': form,
@@ -300,7 +376,20 @@ def editar_producto(request, pk):
 @requiere_roles("Producto Terminado")
 def eliminar_producto(request, pk):
     """
-    Elimina lógicamente un producto cambiando su estado a False.
+    Desactiva lógicamente un producto terminado.
+
+    Recupera el producto mediante su identificador y establece su
+    estado como inactivo, conservando el registro y sus relaciones
+    en la base de datos.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP del usuario autenticado.
+        pk (int): Identificador del producto que se desactivará.
+
+    Returns:
+        HttpResponseRedirect: Redirige al listado de productos terminados
+            después de actualizar su estado y mostrar un mensaje
+            de confirmación.
     """
     producto = get_object_or_404(ProductoTerminado, pk=pk)
     producto.estado = False
@@ -312,24 +401,61 @@ def eliminar_producto(request, pk):
 @login_required
 @requiere_roles("Producto Terminado")
 def registrar_entrada(request):
+    """
+    Registra entradas de inventario de productos terminados.
 
+    Obtiene los productos activos y sus variaciones, excluyendo los
+    productos especiales identificados mediante los prefijos ML, Y,
+    YML, YV, JP y N. Organiza las variaciones en una matriz de
+    productos y presentaciones para facilitar la captura de cantidades.
+
+    Permite visualizar los productos en orden alfabético o mediante
+    un orden personalizado definido para el inventario.
+
+    Al recibir una solicitud POST, valida el formulario y procesa
+    las cantidades ingresadas para cada variación. Si existen
+    cantidades mayores a cero, crea un registro de entrada con
+    sus respectivos detalles y aumenta las existencias de cada
+    variación involucrada.
+
+    El registro de la entrada y la actualización del inventario
+    se ejecutan dentro de una transacción atómica.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP que contiene los datos
+            de la entrada, las cantidades por variación y el
+            parámetro opcional de ordenamiento.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de registro de entradas
+            junto con la matriz de productos y presentaciones.
+        HttpResponseRedirect: Redirige al formulario de entradas
+            cuando el registro se completa correctamente.
+
+    Ejemplo de datos POST:
+        nota: "Entrada de producción del día"
+        cantidad_15: "50"
+        cantidad_16: "25"
+        cantidad_17: "10"
+
+    Ejemplo de parámetro GET:
+        ?orden=personalizado
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado.
+        - Solo se registran variaciones con cantidades mayores a cero.
+        - Cada entrada conserva el usuario, fecha y nota.
+        - Los productos especiales se gestionan por separado.
+        - Si no existen cantidades válidas, no se registra la entrada.
+    """
     # =========================================================
     # PRESENTACIONES NORMALES
     # =========================================================
     presentaciones = PresentacionProductoTerminado.objects.filter(
         estado=True,
         nombre__in=[
-            "Minis",
-            "Chico",
-            "Mediano",
-            "Grande",
-            "250g",
-            "500g",
-            "1kg",
-            "Grande 150g",
-            "Grande 140g",
-            "Pieza",
-            "Kiosko",
+            "Minis", "Chico", "Mediano", "Grande", "250g", "500g",
+            "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
         ]
     )
     # Yeos 200 Yeos gnd Kiosko
@@ -338,19 +464,11 @@ def registrar_entrada(request):
     # PRODUCTOS NORMALES
     # Excluimos los que comienzan con los prefijos especiales
     # =========================================================
-    productos = ProductoTerminado.objects.filter(
-        estado=True
-    ).exclude(
-        Q(nombre__startswith="ML ") |
-        Q(nombre__startswith="Y ") |
-        Q(nombre__startswith="YML ") |
-        Q(nombre__startswith="YV ") |
-        Q(nombre__startswith="JP ") |
-        Q(nombre__startswith="N ")
-    ).prefetch_related(
-        'variaciones',
-        'variaciones__presentacion'
-    )
+    productos = ProductoTerminado.objects.filter(estado=True).exclude(
+        Q(nombre__startswith="ML ") | Q(nombre__startswith="Y ") |
+        Q(nombre__startswith="YML ") | Q(nombre__startswith="YV ") |
+        Q(nombre__startswith="JP ") | Q(nombre__startswith="N ")
+    ).prefetch_related('variaciones', 'variaciones__presentacion')
 
     # =========================================================
     # ORDEN PERSONALIZADO DE PRODUCTOS
@@ -369,9 +487,176 @@ def registrar_entrada(request):
         "PLATANO", "TOSTADA", "MIEL", "TIRA DE CC MINI", "TIRA DE DULCE",
         "MIX VERDE", "MIX ROJO"
     ]
-
     usar_orden_personalizado = request.GET.get('orden') == 'personalizado'
 
+    if request.method == 'POST':
+        form = EntradaForm(request.POST)
+        if form.is_valid():
+            nota = form.cleaned_data.get('nota', '')
+            detalles_validos = []
+
+            for key, value in request.POST.items():
+                if key.startswith('cantidad_'):
+                    try:
+                        variacion_id = int(key.split('_')[1])
+                        cantidad = Decimal(value)
+                        if cantidad > 0:
+                            variacion = ProductoVariacion.objects.get(id=variacion_id)
+                            detalles_validos.append((variacion, cantidad))
+                    except (ValueError, TypeError, ProductoVariacion.DoesNotExist):
+                        continue
+
+            if detalles_validos:
+                try:
+                    with transaction.atomic():
+                        entrada = EntradaPTerminado.objects.create(
+                            fecha_entrada=timezone.now(), usuario=request.user, nota=nota
+                        )
+                        for variacion, cantidad in detalles_validos:
+                            DetalleEntradaPTerminado.objects.create(
+                                entrada_p_terminado=entrada, producto_variacion=variacion, cantidad=cantidad
+                            )
+                            variacion.stock += cantidad
+                            variacion.save()
+
+                    messages.success(request, 'Entrada registrada correctamente.')
+                    return redirect('registrar_entradaPT')
+                except Exception as e:
+                    messages.error(request, f'Error al registrar la entrada: {str(e)}')
+            else:
+                messages.error(request, 'Debe ingresar al menos una cantidad mayor a 0.')
+    else:
+        form = EntradaForm()
+
+    # =========================================================
+    # MATRIZ DE PRODUCTOS Y PRESENTACIONES
+    # =========================================================
+    productos_matriz = []
+    for prod in productos:
+        vars_dict = {var.presentacion.id: var for var in prod.variaciones.all()}
+        if not vars_dict:
+            continue
+
+        celdas = []
+        for pres in presentaciones:
+            variacion = vars_dict.get(pres.id)
+            if variacion:
+                celdas.append({
+                    'existe': True, 'variacion_id': variacion.id,
+                    'stock': variacion.stock, 'stock_min': variacion.stock_min,
+                    'nombre_presentacion': str(pres)
+                })
+            else:
+                celdas.append({'existe': False})
+
+        productos_matriz.append({'producto': prod, 'celdas': celdas})
+
+    # =========================================================
+    # ORDENAR PRODUCTOS
+    # =========================================================
+    if usar_orden_personalizado:
+        orden_dict = {nombre: i for i, nombre in enumerate(orden_productos)}
+        productos_matriz.sort(
+            key=lambda item: (
+                orden_dict.get(item['producto'].nombre.strip().upper(), 9999),
+                item['producto'].nombre
+            )
+        )
+    else:
+        productos_matriz.sort(key=lambda item: item['producto'].nombre)
+
+    return render(request, 'ProductoTerminado/entradas/registrar_entrada.html', {
+        'form': form,
+        'presentaciones': presentaciones,
+        'productos_matriz': productos_matriz,
+        'usar_orden_personalizado': usar_orden_personalizado
+    })
+
+
+@login_required
+@requiere_roles("Producto Terminado")
+def registrar_entrada_especial(request):
+    """
+    Registra entradas de inventario para productos terminados especiales.
+
+    Permite seleccionar un catálogo especial mediante su prefijo (ML, Y,
+    YML, YV, JP o N), mostrando únicamente los productos activos y las
+    presentaciones correspondientes a dicho catálogo.
+
+    Organiza las variaciones en una matriz de productos y presentaciones
+    para facilitar la captura de cantidades.
+
+    Al recibir una solicitud POST, valida las cantidades ingresadas y
+    registra una entrada de producto terminado con sus respectivos
+    detalles, incrementando las existencias de cada variación.
+
+    Las operaciones de registro y actualización del inventario se
+    ejecutan dentro de una transacción atómica.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP con las cantidades,
+            observaciones y el catálogo especial seleccionado.
+
+    Returns:
+        HttpResponse: Renderiza el formulario con los productos y
+            presentaciones del catálogo seleccionado.
+
+        HttpResponseRedirect: Redirige al formulario de entradas
+            especiales cuando el registro se completa correctamente.
+
+    Ejemplo de parámetro GET:
+        ?especial=ML
+
+    Ejemplo de datos POST:
+        nota: "Entrada de productos Mega Lupita"
+        cantidad_15: "50"
+        cantidad_16: "25"
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado.
+        - El catálogo ML se utiliza por defecto.
+        - Solo se registran cantidades mayores a cero.
+        - Las existencias se actualizan únicamente si la entrada
+          se registra correctamente.
+    """
+    especiales = {
+        "ML": {"nombre": "Mega Lupita", "presentaciones": [
+            "250g", "230g", "60g", "50g", "150g", "40g"
+        ]},
+        "Y": {"nombre": "Yeos", "presentaciones": [
+            "200g", "180g", "150g", "120g", "60g", "220g", "250g", "100g", "700g", "650g"
+        ]},
+        "YML": {"nombre": "Super la merced", "presentaciones": [
+            "20g", "70g", "80g", "60g", "65g", "100g", "50g",
+            "45g", "40g", "200g", "150g", "180g", "220g", "500g"
+        ]},
+        "YV": {"nombre": "Yeos Victoria", "presentaciones": [
+            "200g", "180g", "150g", "220g", "60g", "100g", "250g", "700g", "650g"
+        ]},
+        "JP": {"nombre": "Juaquin Perez", "presentaciones": [
+            "750g", "250g", "150g"
+        ]},
+        "N": {"nombre": "Norma", "presentaciones": ["620g", "600g"]}
+    }
+
+    # Catálogo especial seleccionado
+    especial_seleccionado = request.GET.get('especial', 'ML')
+    if especial_seleccionado not in especiales:
+        especial_seleccionado = 'ML'
+
+    especial = especiales[especial_seleccionado]
+    nombres_presentaciones = especial['presentaciones']
+
+    # Presentaciones y productos del catálogo
+    presentaciones = PresentacionProductoTerminado.objects.filter(
+        estado=True, nombre__in=nombres_presentaciones
+    )
+
+    productos = ProductoTerminado.objects.filter(
+        estado=True, nombre__startswith=f"{especial_seleccionado} "
+    ).order_by('id').prefetch_related('variaciones', 'variaciones__presentacion')
+
+    # Registrar entrada
     if request.method == 'POST':
         form = EntradaForm(request.POST)
 
@@ -380,272 +665,27 @@ def registrar_entrada(request):
             detalles_validos = []
 
             for key, value in request.POST.items():
-                if key.startswith('cantidad_'):
-                    try:
-                        variacion_id = int(key.split('_')[1])
-                        cantidad = Decimal(value)
-
-                        if cantidad > 0:
-                            variacion = ProductoVariacion.objects.get(id=variacion_id)
-                            detalles_validos.append((variacion, cantidad))
-
-                    except (ValueError, TypeError, ProductoVariacion.DoesNotExist):
-                        continue
-
-            if detalles_validos:
+                if not key.startswith('cantidad_'):
+                    continue
                 try:
-                    with transaction.atomic():
-                        entrada = EntradaPTerminado.objects.create(
-                            fecha_entrada=timezone.now(),
-                            usuario=request.user,
-                            nota=nota
+                    variacion_id = int(key.split('_')[1])
+                    cantidad = Decimal(value)
+
+                    if cantidad > 0:
+                        variacion = ProductoVariacion.objects.get(
+                            id=variacion_id,
+                            producto__nombre__startswith=f"{especial_seleccionado} ",
+                            presentacion__nombre__in=nombres_presentaciones
                         )
-
-                        for variacion, cantidad in detalles_validos:
-                            DetalleEntradaPTerminado.objects.create(
-                                entrada_p_terminado=entrada,
-                                producto_variacion=variacion,
-                                cantidad=cantidad
-                            )
-
-                            variacion.stock += cantidad
-                            variacion.save()
-
-                    messages.success(request, 'Entrada registrada correctamente.')
-                    return redirect('registrar_entradaPT')
-
-                except Exception as e:
-                    messages.error(request, f'Error al registrar la entrada: {str(e)}')
-
-            else:
-                messages.error(request, 'Debe ingresar al menos una cantidad mayor a 0.')
-
-    else:
-        form = EntradaForm()
-
-    # =========================================================
-    # MATRIZ DE PRODUCTOS Y PRESENTACIONES
-    # =========================================================
-    productos_matriz = []
-
-    for prod in productos:
-        vars_dict = {
-            var.presentacion.id: var
-            for var in prod.variaciones.all()
-        }
-
-        if not vars_dict:
-            continue
-
-        celdas = []
-
-        for pres in presentaciones:
-            variacion = vars_dict.get(pres.id)
-
-            if variacion:
-                celdas.append({
-                    'existe': True,
-                    'variacion_id': variacion.id,
-                    'stock': variacion.stock,
-                    'stock_min': variacion.stock_min,
-                    'nombre_presentacion': str(pres)
-                })
-            else:
-                celdas.append({
-                    'existe': False
-                })
-
-        productos_matriz.append({
-            'producto': prod,
-            'celdas': celdas
-        })
-
-    # =========================================================
-    # ORDENAR PRODUCTOS
-    # =========================================================
-    if usar_orden_personalizado:
-        orden_dict = {
-            nombre: i
-            for i, nombre in enumerate(orden_productos)
-        }
-
-        productos_matriz.sort(
-            key=lambda item: (
-                orden_dict.get(
-                    item['producto'].nombre.strip().upper(),
-                    9999
-                ),
-                item['producto'].nombre
-            )
-        )
-    else:
-        productos_matriz.sort(
-            key=lambda item: item['producto'].nombre
-        )
-
-    return render(
-        request,
-        'ProductoTerminado/entradas/registrar_entrada.html',
-        {
-            'form': form,
-            'presentaciones': presentaciones,
-            'productos_matriz': productos_matriz,
-            'usar_orden_personalizado': usar_orden_personalizado
-        }
-    )
-
-
-@login_required
-@requiere_roles("Producto Terminado")
-def registrar_entrada_especial  (request):
-    ##Especiales disponibles
-
-    especiales={
-        "ML": {
-            "nombre": "Mega Lupita",
-            "presentaciones": [
-                "250g",
-                "230g",
-                "60g",
-                "50g",
-                "150g",
-                "40g",
-                ]
-        },
-        "Y": {
-            "nombre": "Yeos",
-            "presentaciones": [
-                "200g",
-                "180g",
-                "150g",
-                "120g",
-                "60g",
-                "220g",
-                "250g",
-                "100g",
-                "700g",
-                "650g",
-                ]
-        },
-        "YML": {
-            "nombre": "Super la merced",
-            "presentaciones": [
-                "20g",
-                "70g",
-                "80g",
-                "60g",
-                "65g",
-                "100g",
-                "50g",
-                "45g",
-                "40g",
-                "200g",
-                "150g",
-                "180g",
-                "220g",
-                "500g",
-                ]
-        },
-        "YV": {
-            "nombre": "Yeos Victoria",
-            "presentaciones": [
-                "200g",
-                "180g",
-                "150g",
-                "220g",
-                "60g",
-                "100g",
-                "250g",
-                "700g",
-                "650g",
-                ]
-        },
-        "JP": {
-            "nombre": "Juaquin Perez",
-            "presentaciones": [
-                "750g",
-                "250g",
-                "150g",
-                ]
-        },
-        "N": {
-            "nombre": "Norma",
-            "presentaciones": [
-                "620g",
-                "600g",
-                ]
-        },
-    }
-
-
-    #Especial seleccionado
-
-    especial_seleccionado = request.GET.get('especial', 'ML')  # Valor por defecto
-    if especial_seleccionado not in especiales:
-        especial_seleccionado = 'ML'  # Valor por defecto si no es válido
-
-    especial = especiales[especial_seleccionado]
-
-    nombres_presentaciones = especial["presentaciones"]
-
-
-
-    ##Presentaciones
-
-    presentaciones = PresentacionProductoTerminado.objects.filter(
-        estado=True,
-        nombre__in=nombres_presentaciones
-    )
-
-    # =========================================================
-    # PRODUCTOS ESPECIALES
-    # =========================================================
-
-    productos = ProductoTerminado.objects.filter(
-        estado=True,
-        nombre__startswith=f"{especial_seleccionado} "
-        )   .order_by('id').prefetch_related(
-        'variaciones',
-        'variaciones__presentacion')
-
-    #Post
-
-    if request.method == 'POST':
-        form  = EntradaForm(request.POST)
-        if form.is_valid():
-            nota = form.cleaned_data.get('nota', '')
-            detalles_validos = []
-
-            for key, value in request.POST.items():
-                if key.startswith('cantidad_'):
-                    try:
-                        variacion_id = int(key.split('_')[1])
-                        cantidad = Decimal(value)
-
-                        if cantidad > 0:
-                            variacion = (
-                                ProductoVariacion.objects.get(
-                                    id=variacion_id,
-                                    producto__nombre__startswith=(
-                                        f"{especial_seleccionado} "
-                                    ),
-                                    presentacion__nombre__in=(
-                                        nombres_presentaciones
-                                    )
-                                )
-                            )
-
-                            detalles_validos.append((variacion, cantidad))
-                    except (ValueError, TypeError, ProductoVariacion.DoesNotExist):
-                        continue
+                        detalles_validos.append((variacion, cantidad))
+                except (ValueError, TypeError, InvalidOperation, ProductoVariacion.DoesNotExist):
+                    continue
 
             if detalles_validos:
                 try:
                     with transaction.atomic():
                         entrada = EntradaPTerminado.objects.create(
-                            fecha_entrada=timezone.now(),
-                            usuario=request.user,
-                            nota=nota
+                            fecha_entrada=timezone.now(), usuario=request.user, nota=nota
                         )
                         for variacion, cantidad in detalles_validos:
                             DetalleEntradaPTerminado.objects.create(
@@ -665,29 +705,19 @@ def registrar_entrada_especial  (request):
     else:
         form = EntradaForm()
 
-
-    #Matriz de productos x Presentacion
-
+    # Matriz de productos y presentaciones
     productos_matriz = []
     for prod in productos:
-
         vars_dict = {
-            var.presentacion.id: var
-            for var in prod.variaciones.all()
+            var.presentacion.id: var for var in prod.variaciones.all()
             if var.presentacion.nombre in nombres_presentaciones
         }
-
         if not vars_dict:
             continue
-
         celdas = []
-
         for pres in presentaciones:
-
             variacion = vars_dict.get(pres.id)
-
             if variacion:
-
                 celdas.append({
                     'existe': True,
                     'variacion_id': variacion.id,
@@ -695,74 +725,83 @@ def registrar_entrada_especial  (request):
                     'stock_min': variacion.stock_min,
                     'nombre_presentacion': str(pres)
                 })
-
             else:
+                celdas.append({'existe': False})
 
-                celdas.append({
-                    'existe': False
-                })
+        productos_matriz.append({'producto': prod, 'celdas': celdas})
 
-        productos_matriz.append({
-            'producto': prod,
-            'celdas': celdas
-        })
-
-    return render(
-        request,
-        'ProductoTerminado/entradas/registrar_entrada_especial.html',
-        {
-            'form': form,
-            'especiales': especiales,
-            'especial_seleccionado': especial_seleccionado,
-            'especial': especial,
-            'presentaciones': presentaciones,
-            'productos_matriz': productos_matriz,
-        }
-    )
+    return render(request, 'ProductoTerminado/entradas/registrar_entrada_especial.html', {
+        'form': form,
+        'especiales': especiales,
+        'especial_seleccionado': especial_seleccionado,
+        'especial': especial,
+        'presentaciones': presentaciones,
+        'productos_matriz': productos_matriz
+    })
 
 
-
-
-
-from django.db import transaction
-from django.utils import timezone
-from decimal import Decimal
-from django.contrib import messages
-from django.shortcuts import render, redirect
-from django.contrib.auth.decorators import login_required
-
-# (Asegúrate de que tus modelos y formularios estén importados correctamente arriba)
-
-
-from django.db import transaction
-from django.utils import timezone
-from decimal import Decimal
-from django.contrib import messages
-from django.shortcuts import render, redirect
-from django.contrib.auth.decorators import login_required
-
-
-# (Asegúrate de que tus modelos y formularios estén importados correctamente)
 
 @login_required
 @requiere_roles("Producto Terminado")
 def registrar_salida(request):
+    """
+    Registra salidas de inventario de productos terminados.
+
+    Obtiene los productos activos y sus variaciones, excluyendo los
+    productos especiales identificados por los prefijos ML, Y, YML,
+    YV, JP y N. Organiza los productos y presentaciones en una matriz
+    que permite capturar las cantidades de salida.
+
+    Al recibir una solicitud POST, valida el formulario, el destino
+    de los productos y las cantidades solicitadas, verificando que
+    exista suficiente inventario disponible.
+
+    Si el destino es una ruta, obtiene o crea su minibodega y actualiza
+    las existencias correspondientes. En todos los casos, registra
+    la salida, sus detalles y descuenta las cantidades del inventario
+    de producto terminado.
+
+    Las operaciones se realizan dentro de una transacción atómica,
+    utilizando select_for_update para evitar modificaciones simultáneas
+    del stock durante el registro.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP con el destino, ruta,
+            observaciones y cantidades de los productos.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de salidas con la matriz
+            de productos, presentaciones y existencias disponibles.
+
+        HttpResponseRedirect: Redirige al formulario de salidas
+            cuando el registro se completa correctamente.
+
+    Ejemplo de datos POST:
+        destino: "opcion1"
+        ruta: "3"
+        nota: "Reabastecimiento de la ruta Centro"
+        cantidad_15: "50"
+        cantidad_16: "25"
+
+    Ejemplo de parámetro GET:
+        ?orden=personalizado
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado.
+        - La ruta es obligatoria cuando el destino es 'opcion1'.
+        - No permite registrar salidas superiores al stock disponible.
+        - Solo procesa cantidades mayores a cero.
+        - Las salidas destinadas a rutas actualizan su minibodega.
+        - Los detalles conservan el precio unitario de cada variación.
+    """
     # =========================================================
     # PRODUCTOS NORMALES
     # =========================================================
-    productos = ProductoTerminado.objects.filter(
-        estado=True
-    ).exclude(
-        Q(nombre__startswith="ML ") |
-        Q(nombre__startswith="Y ") |
-        Q(nombre__startswith="YML ") |
-        Q(nombre__startswith="YV ") |
-        Q(nombre__startswith="JP ") |
-        Q(nombre__startswith="N ")
-    ).order_by('id').prefetch_related(
-        'variaciones',
-        'variaciones__presentacion'
-    )
+    productos = ProductoTerminado.objects.filter(estado=True).exclude(
+        Q(nombre__startswith="ML ") | Q(nombre__startswith="Y ") |
+        Q(nombre__startswith="YML ") | Q(nombre__startswith="YV ") |
+        Q(nombre__startswith="JP ") | Q(nombre__startswith="N ")
+    ).order_by('id').prefetch_related('variaciones', 'variaciones__presentacion')
 
     # =========================================================
     # PRESENTACIONES NORMALES
@@ -774,37 +813,30 @@ def registrar_salida(request):
             "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
         ]
     )
-
     orden_deseado = [
         "Chico", "Mediano", "Grande", "250g", "500g", "1kg",
         "Grande 150g", "Grande 140g", "Minis", "Kiosko"
     ]
-
     presentaciones = list(presentaciones_qs)
-
-    presentaciones.sort(
-        key=lambda p: orden_deseado.index(str(p))
-        if str(p) in orden_deseado else 99
-    )
+    presentaciones.sort(key=lambda p: orden_deseado.index(str(p)) if str(p) in orden_deseado else 99)
 
     # =========================================================
     # ORDEN DE PRODUCTOS
     # =========================================================
     orden_productos = [
-            "PISTACHE", "ENCHILADO", "JAPONES", "JAPONES FUEGO", "MACHO",
-            "HORNEADO", "CASCARITA", "SURTIDO", "HABA PELADA", "HABA CON CASCARA",
-            "GARBANZA", "GARAPIÑADO", "GOMITA", "LUNETA", "HUEVITO CHOCOLATE",
-            "GALLETA MARINA", "CIRUELA", "PASAS", "SEMILLA DE CALABAZA",
-            "SEMILLA DE GIRASOL", "NUEZ", "ALMENDRA", "GRANOLA", "CHILE DE ARBOL",
-            "CHILE PULLA", "CHILE CASCABEL", "CAMARON", "CAMARON MOLIDO",
-            "CHARAL NATURAL", "CHARAL ADOBADO", "CECINA NATURAL", "CECINA ADOBADA",
-            "CECINA DE LIMON", "CECINA CHILTEPIN", "CECINA CHIPOTLE",
-            "CECINA HABANERO", "CECINA ARTESANAL", "PAPA FRITA",
-            "CHURRO DE MASA", "CHURRO DELGADO", "CHICHARRON", "CHICHARRON CRAC",
-            "PLATANO", "TOSTADA", "MIEL", "TIRA DE CC MINI", "TIRA DE DULCE",
-            "MIX VERDE", "MIX ROJO"
-        ]
-
+        "PISTACHE", "ENCHILADO", "JAPONES", "JAPONES FUEGO", "MACHO",
+        "HORNEADO", "CASCARITA", "SURTIDO", "HABA PELADA", "HABA CON CASCARA",
+        "GARBANZA", "GARAPIÑADO", "GOMITA", "LUNETA", "HUEVITO CHOCOLATE",
+        "GALLETA MARINA", "CIRUELA", "PASAS", "SEMILLA DE CALABAZA",
+        "SEMILLA DE GIRASOL", "NUEZ", "ALMENDRA", "GRANOLA", "CHILE DE ARBOL",
+        "CHILE PULLA", "CHILE CASCABEL", "CAMARON", "CAMARON MOLIDO",
+        "CHARAL NATURAL", "CHARAL ADOBADO", "CECINA NATURAL", "CECINA ADOBADA",
+        "CECINA DE LIMON", "CECINA CHILTEPIN", "CECINA CHIPOTLE",
+        "CECINA HABANERO", "CECINA ARTESANAL", "PAPA FRITA",
+        "CHURRO DE MASA", "CHURRO DELGADO", "CHICHARRON", "CHICHARRON CRAC",
+        "PLATANO", "TOSTADA", "MIEL", "TIRA DE CC MINI", "TIRA DE DULCE",
+        "MIX VERDE", "MIX ROJO"
+    ]
     usar_orden_personalizado = request.GET.get('orden') == 'personalizado'
 
     if request.method == 'POST':
@@ -831,7 +863,6 @@ def registrar_salida(request):
                                 try:
                                     variacion_id = int(key.split('_')[1])
                                     cantidad = Decimal(value)
-
                                     if cantidad > 0:
                                         # Bloqueamos la fila para evitar concurrencia
                                         variacion = ProductoVariacion.objects.select_for_update().get(id=variacion_id)
@@ -857,11 +888,9 @@ def registrar_salida(request):
 
                             # A. Crear el registro principal de la salida
                             salida = SalidaPTerminado.objects.create(
-                                fecha_salida=timezone.now(),
-                                usuario=request.user,
+                                fecha_salida=timezone.now(), usuario=request.user,
                                 ruta=ruta if destino == 'opcion1' else None,
-                                destino=destino,
-                                nota=nota
+                                destino=destino, nota=nota
                             )
 
                             # Variables para MiniBodega si aplica
@@ -873,18 +902,13 @@ def registrar_salida(request):
                                 minibodega, created = MiniBodega.objects.get_or_create(
                                     ruta=ruta,
                                     defaults={
-                                        'fecha': hoy,
-                                        'usuario': ruta.usuario,
-                                        'vehiculo': ruta.vehiculo,
-                                        'estado': True
+                                        'fecha': hoy, 'usuario': ruta.usuario,
+                                        'vehiculo': ruta.vehiculo, 'estado': True
                                     }
                                 )
 
                                 if not created:
-                                    if (
-                                        minibodega.usuario != ruta.usuario
-                                        or minibodega.vehiculo != ruta.vehiculo
-                                    ):
+                                    if minibodega.usuario != ruta.usuario or minibodega.vehiculo != ruta.vehiculo:
                                         minibodega.usuario = ruta.usuario
                                         minibodega.vehiculo = ruta.vehiculo
                                         minibodega.save()
@@ -892,26 +916,21 @@ def registrar_salida(request):
                             # B. Registrar los detalles y mover el stock
                             for variacion, cantidad in detalles_validos:
                                 DetalleSalidaPTerminado.objects.create(
-                                    salida_p_terminado=salida,
-                                    producto_variacion=variacion,
-                                    cantidad=cantidad,
-                                    precio_unitario=variacion.precio
+                                    salida_p_terminado=salida, producto_variacion=variacion,
+                                    cantidad=cantidad, precio_unitario=variacion.precio
                                 )
-
                                 variacion.stock -= cantidad
                                 variacion.save()
 
                                 # C. Si el destino es la ruta, cargar a la MiniBodegaDetalle
                                 if minibodega:
                                     mb_detalle, created_mb = MiniBodegaDetalle.objects.get_or_create(
-                                        mini_bodega=minibodega,
-                                        producto_variacion=variacion,
+                                        mini_bodega=minibodega, producto_variacion=variacion,
                                         defaults={
                                             'cantidad_inicial': Decimal('0.00'),
                                             'cantidad_actual': Decimal('0.00')
                                         }
                                     )
-
                                     mb_detalle.cantidad_actual += cantidad
                                     mb_detalle.cantidad_inicial = mb_detalle.cantidad_actual
                                     mb_detalle.save()
@@ -930,39 +949,30 @@ def registrar_salida(request):
     # CONSTRUIR MATRIZ DE PRODUCTOS
     # =========================================================
     productos_matriz = []
-
     for prod in productos:
         vars_dict = {var.presentacion.id: var for var in prod.variaciones.all()}
         if not vars_dict:
             continue
 
         celdas = []
-
         for pres in presentaciones:
             variacion = vars_dict.get(pres.id)
-
             if variacion:
                 celdas.append({
-                    'existe': True,
-                    'variacion_id': variacion.id,
-                    'stock': variacion.stock,
-                    'stock_min': variacion.stock_min,
+                    'existe': True, 'variacion_id': variacion.id,
+                    'stock': variacion.stock, 'stock_min': variacion.stock_min,
                     'nombre_presentacion': str(pres)
                 })
             else:
                 celdas.append({'existe': False})
 
-        productos_matriz.append({
-            'producto': prod,
-            'celdas': celdas
-        })
+        productos_matriz.append({'producto': prod, 'celdas': celdas})
 
     # =========================================================
     # ORDENAR PRODUCTOS
     # =========================================================
     if usar_orden_personalizado:
         orden_dict = {nombre: i for i, nombre in enumerate(orden_productos)}
-
         productos_matriz.sort(
             key=lambda item: (
                 orden_dict.get(item['producto'].nombre.strip().upper(), 9999),
@@ -970,9 +980,7 @@ def registrar_salida(request):
             )
         )
     else:
-        productos_matriz.sort(
-            key=lambda item: item['producto'].nombre
-        )
+        productos_matriz.sort(key=lambda item: item['producto'].nombre)
 
     return render(request, 'ProductoTerminado/salidas/registrar_salida.html', {
         'form': form,
@@ -985,6 +993,31 @@ def registrar_salida(request):
 @login_required
 @requiere_roles("Producto Terminado")
 def obtener_stock_productos_pt(request):
+    """
+    Obtiene las existencias actuales y mínimas de los productos terminados activos.
+
+    Consulta las variaciones de productos cuyas relaciones de producto
+    y presentación se encuentran activas. Organiza los resultados en
+    un diccionario utilizando el identificador de cada variación
+    como clave para facilitar su consulta desde el frontend.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP utilizada para consultar
+            las existencias de los productos terminados.
+
+    Returns:
+        JsonResponse: Devuelve un objeto JSON con la clave 'stocks',
+            que contiene las existencias actuales y mínimas de
+            cada variación, identificadas mediante su ID.
+
+    Ejemplo de respuesta JSON:
+        {
+            "stocks": {
+                "15": {"stock": 120.0, "stock_min": 20.0},
+                "16": {"stock": 50.0, "stock_min": 10.0}
+            }
+        }
+    """
     variaciones = ProductoVariacion.objects.filter(
         producto__estado=True,
         presentacion__estado=True
@@ -1004,85 +1037,64 @@ def obtener_stock_productos_pt(request):
 @login_required
 @requiere_roles("Producto Terminado")
 def registrar_salida_especial(request):
+    """
+    Registra salidas de inventario para productos terminados especiales.
 
+    Permite seleccionar un catálogo especial (ML, Y, YML, YV, JP o N)
+    y consultar sus productos activos y presentaciones disponibles.
+
+    Valida las cantidades solicitadas, las existencias disponibles
+    y la ruta cuando el destino requiere una minibodega.
+
+    Registra la salida y sus detalles, descuenta el inventario principal
+    y, cuando corresponde, incrementa las existencias de la minibodega.
+    Las operaciones se ejecutan dentro de una transacción atómica.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP con el catálogo especial,
+            destino, ruta, nota y cantidades de los productos.
+
+    Returns:
+        HttpResponse: Renderiza el formulario y la matriz de productos.
+        HttpResponseRedirect: Redirige al mismo catálogo especial cuando
+            la salida se registra correctamente.
+
+    Ejemplo GET:
+        ?especial=ML
+
+    Ejemplo POST:
+        especial: "ML"
+        destino: "opcion1"
+        ruta: "3"
+        nota: "Salida para reparto"
+        cantidad_15: "50"
+        cantidad_16: "25"
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado.
+        - El catálogo ML se utiliza por defecto.
+        - No permite salidas superiores al stock disponible.
+        - Utiliza select_for_update para bloquear las variaciones.
+    """
     # =========================================================
     # CONFIGURACIÓN DE PRODUCTOS ESPECIALES
     # =========================================================
-    especiales={
-            "ML": {
-                "nombre": "Mega Lupita",
-                "presentaciones": [
-                    "250g",
-                    "230g",
-                    "60g",
-                    "50g",
-                    "150g",
-                    "40g",
-                    ]
-            },
-            "Y": {
-                "nombre": "Yeos",
-                "presentaciones": [
-                    "200g",
-                    "180g",
-                    "150g",
-                    "120g",
-                    "60g",
-                    "220g",
-                    "250g",
-                    "100g",
-                    "700g",
-                    "650g",
-                    ]
-            },
-            "YML": {
-                "nombre": "Super la merced",
-                "presentaciones": [
-                    "20g",
-                    "70g",
-                    "80g",
-                    "60g",
-                    "65g",
-                    "100g",
-                    "50g",
-                    "45g",
-                    "40g",
-                    "200g",
-                    "150g",
-                    "180g",
-                    "220g",
-                    "500g",
-                    ]
-            },
-            "YV": {
-                "nombre": "Yeos Victoria",
-                "presentaciones": [
-                    "200g",
-                    "180g",
-                    "150g",
-                    "220g",
-                    "60g",
-                    "100g",
-                    "250g",
-                    "700g",
-                    "650g",
-                    ]
-            },
-            "JP": {
-                "nombre": "Juaquin Perez",
-                "presentaciones": [
-                    "750g",
-                    "250g",
-                    "150g",
-                    ]
-            },
-            "N": {
-                "nombre": "Norma",
-                "presentaciones": [
-                    "620g",
-                    "600g",
-                    ]
-            },
+    especiales = {
+        "ML": {"nombre": "Mega Lupita", "presentaciones": [
+            "250g", "230g", "60g", "50g", "150g", "40g"
+        ]},
+        "Y": {"nombre": "Yeos", "presentaciones": [
+            "200g", "180g", "150g", "120g", "60g", "220g", "250g", "100g", "700g", "650g"
+        ]},
+        "YML": {"nombre": "Super la merced", "presentaciones": [
+            "20g", "70g", "80g", "60g", "65g", "100g", "50g",
+            "45g", "40g", "200g", "150g", "180g", "220g", "500g"
+        ]},
+        "YV": {"nombre": "Yeos Victoria", "presentaciones": [
+            "200g", "180g", "150g", "220g", "60g", "100g", "250g", "700g", "650g"
+        ]},
+        "JP": {"nombre": "Juaquin Perez", "presentaciones": ["750g", "250g", "150g"]},
+        "N": {"nombre": "Norma", "presentaciones": ["620g", "600g"]}
     }
 
     # =========================================================
@@ -1090,11 +1102,7 @@ def registrar_salida_especial(request):
     # =========================================================
     # GET -> cuando cambias el dropdown
     # POST -> cuando mandas el formulario de salida
-    especial_seleccionado = (
-        request.GET.get("especial")
-        or request.POST.get("especial")
-        or "ML"
-    )
+    especial_seleccionado = request.GET.get("especial") or request.POST.get("especial") or "ML"
 
     # Protección por si llega algo inválido
     if especial_seleccionado not in especiales:
@@ -1110,43 +1118,31 @@ def registrar_salida_especial(request):
     # ML -> "ML Enchilado"
     # Y  -> "Y Enchilado"
     # JP -> "JP Enchilado"
-    # =========================================================
     productos = ProductoTerminado.objects.filter(
-        estado=True,
-        nombre__startswith=f"{especial_seleccionado} "
-    ).order_by("id").prefetch_related(
-        "variaciones",
-        "variaciones__presentacion"
-    )
+        estado=True, nombre__startswith=f"{especial_seleccionado} "
+    ).order_by("id").prefetch_related("variaciones", "variaciones__presentacion")
 
     # =========================================================
     # PRESENTACIONES DEL ESPECIAL
     # =========================================================
     presentaciones_qs = PresentacionProductoTerminado.objects.filter(
-        estado=True,
-        nombre__in=nombres_presentaciones
+        estado=True, nombre__in=nombres_presentaciones
     )
 
     # Mantener exactamente el orden definido en el diccionario
     presentaciones = list(presentaciones_qs)
-
     presentaciones.sort(
-        key=lambda p: (
-            nombres_presentaciones.index(p.nombre)
-            if p.nombre in nombres_presentaciones
-            else 99
-        )
+        key=lambda p: nombres_presentaciones.index(p.nombre)
+        if p.nombre in nombres_presentaciones else 99
     )
 
     # =========================================================
     # POST - REGISTRAR SALIDA
     # =========================================================
     if request.method == "POST":
-
         form = SalidaForm(request.POST)
 
         if form.is_valid():
-
             ruta = form.cleaned_data.get("ruta")
             destino = form.cleaned_data.get("destino")
             nota = form.cleaned_data.get("nota", "")
@@ -1155,19 +1151,10 @@ def registrar_salida_especial(request):
             # VALIDAR RUTA
             # =================================================
             if destino == "opcion1" and not ruta:
-
-                messages.error(
-                    request,
-                    'Debes seleccionar una Ruta específica cuando '
-                    'el destino es "Ruta".'
-                )
-
+                messages.error(request, 'Debes seleccionar una Ruta específica cuando el destino es "Ruta".')
             else:
-
                 try:
-
                     with transaction.atomic():
-
                         detalles_validos = []
                         errores_stock = []
 
@@ -1175,184 +1162,120 @@ def registrar_salida_especial(request):
                         # RECORRER LAS CANTIDADES
                         # =================================================
                         for key, value in request.POST.items():
+                            if not key.startswith("cantidad_"):
+                                continue
 
-                            if key.startswith("cantidad_"):
+                            try:
+                                variacion_id = int(key.split("_")[1])
+                                cantidad = Decimal(value)
 
-                                try:
-
-                                    variacion_id = int(
-                                        key.split("_")[1]
-                                    )
-
-                                    cantidad = Decimal(value)
-
-                                    if cantidad > 0:
-
-                                        # =================================
-                                        # IMPORTANTE:
-                                        # Además del ID validamos que:
-                                        #
-                                        # 1. Sea del especial seleccionado
-                                        # 2. Sea de una presentación permitida
-                                        #
-                                        # Así no pueden mandar manualmente
-                                        # un ID de otro producto.
-                                        # =================================
-                                        variacion = (
-                                            ProductoVariacion.objects
-                                            .select_for_update()
-                                            .get(
-                                                id=variacion_id,
-                                                producto__estado=True,
-                                                producto__nombre__startswith=(
-                                                    f"{especial_seleccionado} "
-                                                ),
-                                                presentacion__estado=True,
-                                                presentacion__nombre__in=(
-                                                    nombres_presentaciones
-                                                )
-                                            )
-                                        )
-
-                                        # =================================
-                                        # VALIDAR STOCK
-                                        # =================================
-                                        if cantidad > variacion.stock:
-
-                                            errores_stock.append(
-                                                f"{variacion.producto.nombre} "
-                                                f"({variacion.presentacion}): "
-                                                f"Solicitado {cantidad}, "
-                                                f"Disponible {variacion.stock}"
-                                            )
-
-                                        else:
-
-                                            detalles_validos.append(
-                                                (
-                                                    variacion,
-                                                    cantidad
-                                                )
-                                            )
-
-                                except (
-                                    ValueError,
-                                    TypeError,
-                                    ProductoVariacion.DoesNotExist
-                                ):
+                                if cantidad <= 0:
                                     continue
+
+                                # =================================
+                                # IMPORTANTE:
+                                # Además del ID validamos que:
+                                # 1. Sea del especial seleccionado.
+                                # 2. Sea de una presentación permitida.
+                                # Así no pueden mandar manualmente
+                                # un ID de otro producto.
+                                # =================================
+                                variacion = ProductoVariacion.objects.select_for_update().get(
+                                    id=variacion_id,
+                                    producto__estado=True,
+                                    producto__nombre__startswith=f"{especial_seleccionado} ",
+                                    presentacion__estado=True,
+                                    presentacion__nombre__in=nombres_presentaciones
+                                )
+
+                                # =================================
+                                # VALIDAR STOCK
+                                # =================================
+                                if cantidad > variacion.stock:
+                                    errores_stock.append(
+                                        f"{variacion.producto.nombre} ({variacion.presentacion}): "
+                                        f"Solicitado {cantidad}, Disponible {variacion.stock}"
+                                    )
+                                else:
+                                    detalles_validos.append((variacion, cantidad))
+
+                            except (ValueError, TypeError, InvalidOperation, ProductoVariacion.DoesNotExist):
+                                continue
 
                         # =================================================
                         # ERRORES DE STOCK
                         # =================================================
                         if errores_stock:
-
                             for error in errores_stock:
-                                messages.error(
-                                    request,
-                                    f"Stock insuficiente - {error}"
-                                )
-
+                                messages.error(request, f"Stock insuficiente - {error}")
                         elif not detalles_validos:
-
-                            messages.error(
-                                request,
-                                "Debe ingresar al menos una cantidad "
-                                "mayor a 0."
-                            )
-
+                            messages.error(request, "Debe ingresar al menos una cantidad mayor a 0.")
                         else:
-
                             # =================================================
                             # CREAR SALIDA
                             # =================================================
                             salida = SalidaPTerminado.objects.create(
                                 fecha_salida=timezone.now(),
                                 usuario=request.user,
-                                ruta=(
-                                    ruta
-                                    if destino == "opcion1"
-                                    else None
-                                ),
+                                ruta=ruta if destino == "opcion1" else None,
                                 destino=destino,
                                 nota=nota
                             )
 
-                           # =================================================
+                            # =================================================
                             # MINIBODEGA
                             # =================================================
                             minibodega = None
 
                             if destino == "opcion1" and ruta:
-
                                 hoy = timezone.localdate()
-
-                                minibodega, created = (
-                                    MiniBodega.objects.get_or_create(
-                                        ruta=ruta,
-                                        defaults={
-                                            "fecha": hoy,
-                                            "usuario": ruta.usuario,
-                                            "vehiculo": ruta.vehiculo,
-                                            "estado": True
-                                        }
-                                    )
+                                minibodega, created = MiniBodega.objects.get_or_create(
+                                    ruta=ruta,
+                                    defaults={
+                                        "fecha": hoy,
+                                        "usuario": ruta.usuario,
+                                        "vehiculo": ruta.vehiculo,
+                                        "estado": True
+                                    }
                                 )
 
                                 # Si ya existe, actualizar usuario/vehículo
                                 # en caso de que hayan cambiado en la Ruta.
-                                if not created:
-
-                                    if (
-                                        minibodega.usuario != ruta.usuario
-                                        or minibodega.vehiculo != ruta.vehiculo
-                                    ):
-
-                                        minibodega.usuario = ruta.usuario
-                                        minibodega.vehiculo = ruta.vehiculo
-                                        minibodega.save()
+                                if not created and (
+                                    minibodega.usuario != ruta.usuario
+                                    or minibodega.vehiculo != ruta.vehiculo
+                                ):
+                                    minibodega.usuario = ruta.usuario
+                                    minibodega.vehiculo = ruta.vehiculo
+                                    minibodega.save()
 
                             # =================================================
                             # REGISTRAR DETALLES
                             # =================================================
                             for variacion, cantidad in detalles_validos:
 
-                                # -----------------------------------------
                                 # Detalle de la salida
-                                # -----------------------------------------
                                 DetalleSalidaPTerminado.objects.create(
-                                salida_p_terminado=salida,
-                                producto_variacion=variacion,
-                                cantidad=cantidad,
-                                precio_unitario=variacion.precio
+                                    salida_p_terminado=salida,
+                                    producto_variacion=variacion,
+                                    cantidad=cantidad,
+                                    precio_unitario=variacion.precio
                                 )
 
-                                # -----------------------------------------
                                 # Descontar stock principal
-                                # -----------------------------------------
                                 variacion.stock -= cantidad
                                 variacion.save()
 
-                                # -----------------------------------------
                                 # Si sale a Ruta -> MiniBodega
-                                # -----------------------------------------
                                 if minibodega:
-
-                                    mb_detalle, created_mb = (
-                                        MiniBodegaDetalle.objects.get_or_create(
-                                            mini_bodega=minibodega,
-                                            producto_variacion=variacion,
-                                            defaults={
-                                                "cantidad_inicial": Decimal(
-                                                    "0.00"
-                                                ),
-                                                "cantidad_actual": Decimal(
-                                                    "0.00"
-                                                )
-                                            }
-                                        )
+                                    mb_detalle, created_mb = MiniBodegaDetalle.objects.get_or_create(
+                                        mini_bodega=minibodega,
+                                        producto_variacion=variacion,
+                                        defaults={
+                                            "cantidad_inicial": Decimal("0.00"),
+                                            "cantidad_actual": Decimal("0.00")
+                                        }
                                     )
-                                    #
 
                                     # Se acumula con lo que ya tenga
                                     # la MiniBodega.
@@ -1360,39 +1283,19 @@ def registrar_salida_especial(request):
                                     mb_detalle.cantidad_inicial = mb_detalle.cantidad_actual
                                     mb_detalle.save()
 
-                            messages.success(
-                                request,
-                                "Salida especial registrada y stock "
-                                "actualizado correctamente."
-                            )
+                            messages.success(request, "Salida especial registrada y stock actualizado correctamente.")
 
                             # =================================================
                             # REGRESAR AL MISMO ESPECIAL
                             # =================================================
-                            url = reverse(
-                                "registrar_salida_especialPT"
-                            )
-
-                            return redirect(
-                                f"{url}?especial={especial_seleccionado}"
-                            )
+                            url = reverse("registrar_salida_especialPT")
+                            return redirect(f"{url}?especial={especial_seleccionado}")
 
                 except Exception as e:
-
-                    messages.error(
-                        request,
-                        f"Error crítico al registrar la salida: {str(e)}"
-                    )
-
+                    messages.error(request, f"Error crítico al registrar la salida: {str(e)}")
         else:
-
-            messages.error(
-                request,
-                "Por favor, corrige los errores en el formulario."
-            )
-
+            messages.error(request, "Por favor, corrige los errores en el formulario.")
     else:
-
         form = SalidaForm()
 
     # =========================================================
@@ -1401,24 +1304,16 @@ def registrar_salida_especial(request):
     productos_matriz = []
 
     for prod in productos:
-
         # Relacionar presentación -> variación
-        vars_dict = {
-            var.presentacion.id: var
-            for var in prod.variaciones.all()
-        }
-
+        vars_dict = {var.presentacion.id: var for var in prod.variaciones.all()}
         if not vars_dict:
             continue
 
         celdas = []
-
         for pres in presentaciones:
-
             variacion = vars_dict.get(pres.id)
 
             if variacion:
-
                 celdas.append({
                     "existe": True,
                     "variacion_id": variacion.id,
@@ -1426,1543 +1321,997 @@ def registrar_salida_especial(request):
                     "stock_min": variacion.stock_min,
                     "nombre_presentacion": str(pres)
                 })
-
             else:
+                celdas.append({"existe": False})
 
-                celdas.append({
-                    "existe": False
-                })
-
-        productos_matriz.append({
-            "producto": prod,
-            "celdas": celdas
-        })
+        productos_matriz.append({"producto": prod, "celdas": celdas})
 
     # =========================================================
     # TEMPLATE
     # =========================================================
-    return render(
-        request,
-        "ProductoTerminado/salidas/registrar_salida_especial.html",
-        {
-            "form": form,
-            "especiales": especiales,
-            "especial": especial,
-            "especial_seleccionado": especial_seleccionado,
-            "presentaciones": presentaciones,
-            "productos_matriz": productos_matriz
-        }
-    )
+    return render(request, "ProductoTerminado/salidas/registrar_salida_especial.html", {
+        "form": form,
+        "especiales": especiales,
+        "especial": especial,
+        "especial_seleccionado": especial_seleccionado,
+        "presentaciones": presentaciones,
+        "productos_matriz": productos_matriz
+    })
 
 
 
-##Corecciones posibles
 @login_required
 @require_POST
 @requiere_roles("Producto Terminado")
 def corregir_detalle_entrada(request, detalle_id):
+    """
+    Corrige un detalle de entrada de producto terminado.
 
+    Permite modificar el producto o presentación, corregir la cantidad
+    registrada o eliminar un detalle de una entrada existente.
+    Las correcciones solo se permiten para entradas del día actual.
+    Se valida que las variaciones pertenezcan al catálogo original
+    (normal o especial) y que sus presentaciones estén permitidas.
+    Cada operación ajusta las existencias correspondientes y genera
+    un registro de auditoría en CorreccionPTerminado.
+
+    Args:
+        request (HttpRequest): Solicitud POST con el tipo de corrección
+            y los datos necesarios para realizarla.
+        detalle_id (int): Identificador del detalle que se corregirá.
+
+    Returns:
+        HttpResponseRedirect: Redirige al detalle de la entrada,
+            mostrando un mensaje de éxito o error.
+
+    Ejemplos de datos POST:
+        Cambiar producto:
+            tipo_correccion: "producto"
+            producto_nuevo_id: "15"
+
+        Corregir cantidad:
+            tipo_correccion: "cantidad"
+            cantidad_nueva: "25"
+
+        Eliminar detalle:
+            tipo_correccion: "eliminar"
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado.
+        - Utiliza transacciones atómicas y bloqueos select_for_update.
+        - Si la nueva variación ya existe en la entrada, combina
+          las cantidades en un mismo detalle.
+    """
     with transaction.atomic():
-
         detalle = get_object_or_404(
-            DetalleEntradaPTerminado.objects
-            .select_for_update()
-            .select_related(
-                "entrada_p_terminado",
-                "producto_variacion",
-                "producto_variacion__producto",
-                "producto_variacion__presentacion"
+            DetalleEntradaPTerminado.objects.select_for_update().select_related(
+                "entrada_p_terminado", "producto_variacion",
+                "producto_variacion__producto", "producto_variacion__presentacion"
             ),
             id=detalle_id
         )
-
         entrada = detalle.entrada_p_terminado
 
         # =========================================================
         # SOLO SE PUEDEN CORREGIR ENTRADAS DEL DÍA ACTUAL
         # =========================================================
-
         if entrada.fecha_entrada.date() != timezone.localdate():
-
-            messages.error(
-                request,
-                "Solo se pueden corregir entradas del día actual."
-            )
-
-            return redirect(
-                "detalle_entrada",
-                entrada_id=entrada.id
-            )
+            messages.error(request, "Solo se pueden corregir entradas del día actual.")
+            return redirect("detalle_entrada", entrada_id=entrada.id)
 
         tipo = request.POST.get("tipo_correccion")
-
 
         # =========================================================
         # DETERMINAR CATÁLOGO DE LA ENTRADA
         # =========================================================
-
-        prefijos_especiales = [
-            "ML ",
-            "Y ",
-            "YML ",
-            "YV ",
-            "JP ",
-            "N ",
-        ]
-
+        prefijos_especiales = ["ML ", "Y ", "YML ", "YV ", "JP ", "N "]
         prefijo_especial = None
 
-        detalles_entrada = (
-            DetalleEntradaPTerminado.objects
-            .select_related(
-                "producto_variacion__producto",
-                "producto_variacion__presentacion"
-            )
-            .filter(
-                entrada_p_terminado=entrada
-            )
-        )
+        detalles_entrada = DetalleEntradaPTerminado.objects.select_related(
+            "producto_variacion__producto", "producto_variacion__presentacion"
+        ).filter(entrada_p_terminado=entrada)
 
         for detalle_entrada in detalles_entrada:
-
-            nombre_producto = (
-                detalle_entrada
-                .producto_variacion
-                .producto
-                .nombre
+            nombre_producto = detalle_entrada.producto_variacion.producto.nombre
+            prefijo_especial = next(
+                (prefijo for prefijo in prefijos_especiales if nombre_producto.startswith(prefijo)),
+                None
             )
-
-            for prefijo in prefijos_especiales:
-
-                if nombre_producto.startswith(prefijo):
-
-                    prefijo_especial = prefijo
-                    break
-
             if prefijo_especial:
                 break
-
 
         # =========================================================
         # PRESENTACIONES PERMITIDAS
         # =========================================================
-
         presentaciones_normales = [
-            "Minis",
-            "Chico",
-            "Mediano",
-            "Grande",
-            "250g",
-            "500g",
-            "1kg",
-            "Grande 150g",
-            "Grande 140g",
-            "Pieza",
-            "Kiosko",
+            "Minis", "Chico", "Mediano", "Grande", "250g", "500g",
+            "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
         ]
 
-
         presentaciones_especiales = {
-
-            "ML ": [
-                "250g",
-                "230g",
-                "60g",
-                "50g",
-                "150g",
-                "40g",
-            ],
-
-            "Y ": [
-                "200g",
-                "180g",
-                "150g",
-                "120g",
-                "60g",
-                "220g",
-                "250g",
-                "100g",
-                "700g",
-                "650g",
-            ],
-
-            "YML ": [
-                "20g",
-                "70g",
-                "80g",
-                "60g",
-                "65g",
-                "100g",
-                "50g",
-                "45g",
-                "40g",
-                "200g",
-                "150g",
-                "180g",
-                "220g",
-                "500g",
-            ],
-
-            "YV ": [
-                "200g",
-                "180g",
-                "150g",
-                "220g",
-                "60g",
-                "100g",
-                "250g",
-                "700g",
-                "650g",
-            ],
-
-            "JP ": [
-                "750g",
-                "250g",
-                "150g",
-            ],
-
-            "N ": [
-                "620g",
-                "600g",
-            ],
+            "ML ": ["250g", "230g", "60g", "50g", "150g", "40g"],
+            "Y ": ["200g", "180g", "150g", "120g", "60g", "220g", "250g", "100g", "700g", "650g"],
+            "YML ": ["20g", "70g", "80g", "60g", "65g", "100g", "50g", "45g", "40g", "200g", "150g", "180g", "220g", "500g"],
+            "YV ": ["200g", "180g", "150g", "220g", "60g", "100g", "250g", "700g", "650g"],
+            "JP ": ["750g", "250g", "150g"],
+            "N ": ["620g", "600g"]
         }
-
 
         # =========================================================
         # PRODUCTO INCORRECTO
         # =========================================================
-
         if tipo == "producto":
-
-            producto_nuevo_id = request.POST.get(
-                "producto_nuevo_id"
-            )
+            producto_nuevo_id = request.POST.get("producto_nuevo_id")
 
             if not producto_nuevo_id:
-
-                messages.error(
-                    request,
-                    "Debe seleccionar el producto y presentación correctos."
-                )
-
-                return redirect(
-                    "detalle_entrada",
-                    entrada_id=entrada.id
-                )
-
+                messages.error(request, "Debe seleccionar el producto y presentación correctos.")
+                return redirect("detalle_entrada", entrada_id=entrada.id)
 
             try:
-
-                producto_nuevo_id = int(
-                    producto_nuevo_id
-                )
-
+                producto_nuevo_id = int(producto_nuevo_id)
             except (ValueError, TypeError):
-
-                messages.error(
-                    request,
-                    "La variación seleccionada no es válida."
-                )
-
-                return redirect(
-                    "detalle_entrada",
-                    entrada_id=entrada.id
-                )
-
+                messages.error(request, "La variación seleccionada no es válida.")
+                return redirect("detalle_entrada", entrada_id=entrada.id)
 
             # =====================================================
             # OBTENER LA NUEVA VARIACIÓN
             # =====================================================
-
             producto_nuevo = get_object_or_404(
-                ProductoVariacion.objects
-                .select_for_update()
-                .select_related(
-                    "producto",
-                    "presentacion"
-                ),
-                id=producto_nuevo_id,
-                producto__estado=True,
-                presentacion__estado=True
+                ProductoVariacion.objects.select_for_update().select_related("producto", "presentacion"),
+                id=producto_nuevo_id, producto__estado=True, presentacion__estado=True
             )
-
 
             # =====================================================
             # NO PUEDE SER LA MISMA VARIACIÓN
             # =====================================================
-
             if producto_nuevo.id == detalle.producto_variacion_id:
-
-                messages.error(
-                    request,
-                    "El producto y presentación seleccionados son los mismos actuales."
-                )
-
-                return redirect(
-                    "detalle_entrada",
-                    entrada_id=entrada.id
-                )
-
+                messages.error(request, "El producto y presentación seleccionados son los mismos actuales.")
+                return redirect("detalle_entrada", entrada_id=entrada.id)
 
             # =====================================================
             # VALIDAR QUE PERTENEZCA AL CATÁLOGO DE LA ENTRADA
             # =====================================================
-
             nombre_producto_nuevo = producto_nuevo.producto.nombre
             nombre_presentacion_nueva = producto_nuevo.presentacion.nombre
 
-
             if prefijo_especial:
+                # La entrada es especial: debe pertenecer al mismo catálogo.
+                if not nombre_producto_nuevo.startswith(prefijo_especial):
+                    messages.error(request, "El producto seleccionado no pertenece al tipo de entrada.")
+                    return redirect("detalle_entrada", entrada_id=entrada.id)
 
-                # La entrada es especial.
-                # Debe pertenecer al mismo especial.
-
-                if not nombre_producto_nuevo.startswith(
-                    prefijo_especial
-                ):
-
-                    messages.error(
-                        request,
-                        "El producto seleccionado no pertenece al tipo de entrada."
-                    )
-
-                    return redirect(
-                        "detalle_entrada",
-                        entrada_id=entrada.id
-                    )
-
-
-                presentaciones_permitidas = (
-                    presentaciones_especiales[
-                        prefijo_especial
-                    ]
-                )
-
-                if nombre_presentacion_nueva not in (
-                    presentaciones_permitidas
-                ):
-
-                    messages.error(
-                        request,
-                        "La presentación seleccionada no pertenece al tipo de entrada."
-                    )
-
-                    return redirect(
-                        "detalle_entrada",
-                        entrada_id=entrada.id
-                    )
-
+                if nombre_presentacion_nueva not in presentaciones_especiales[prefijo_especial]:
+                    messages.error(request, "La presentación seleccionada no pertenece al tipo de entrada.")
+                    return redirect("detalle_entrada", entrada_id=entrada.id)
             else:
+                # La entrada es normal: no puede cambiarse a un producto especial.
+                if any(nombre_producto_nuevo.startswith(p) for p in prefijos_especiales):
+                    messages.error(request, "No se puede seleccionar un producto especial en una entrada normal.")
+                    return redirect("detalle_entrada", entrada_id=entrada.id)
 
-                # La entrada es normal.
-                # No puede cambiarse a un producto especial.
-
-                for prefijo in prefijos_especiales:
-
-                    if nombre_producto_nuevo.startswith(
-                        prefijo
-                    ):
-
-                        messages.error(
-                            request,
-                            "No se puede seleccionar un producto especial en una entrada normal."
-                        )
-
-                        return redirect(
-                            "detalle_entrada",
-                            entrada_id=entrada.id
-                        )
-
-
-                if nombre_presentacion_nueva not in (
-                    presentaciones_normales
-                ):
-
-                    messages.error(
-                        request,
-                        "La presentación seleccionada no pertenece al catálogo normal."
-                    )
-
-                    return redirect(
-                        "detalle_entrada",
-                        entrada_id=entrada.id
-                    )
-
+                if nombre_presentacion_nueva not in presentaciones_normales:
+                    messages.error(request, "La presentación seleccionada no pertenece al catálogo normal.")
+                    return redirect("detalle_entrada", entrada_id=entrada.id)
 
             # =====================================================
             # PRODUCTO ANTERIOR
             # =====================================================
-
-            producto_anterior = (
-                ProductoVariacion.objects
-                .select_for_update()
-                .get(
-                    id=detalle.producto_variacion_id
-                )
+            producto_anterior = ProductoVariacion.objects.select_for_update().get(
+                id=detalle.producto_variacion_id
             )
-
             cantidad = detalle.cantidad
-
 
             # =====================================================
             # VERIFICAR SI YA EXISTE LA NUEVA VARIACIÓN
             # EN LA MISMA ENTRADA
             # =====================================================
-
-            detalle_existente = (
-                DetalleEntradaPTerminado.objects
-                .select_for_update()
-                .filter(
-                    entrada_p_terminado=entrada,
-                    producto_variacion=producto_nuevo
-                )
-                .exclude(
-                    id=detalle.id
-                )
-                .first()
-            )
-
+            detalle_existente = DetalleEntradaPTerminado.objects.select_for_update().filter(
+                entrada_p_terminado=entrada, producto_variacion=producto_nuevo
+            ).exclude(id=detalle.id).first()
 
             # =====================================================
             # AJUSTAR STOCK
             # =====================================================
-
-            # Quitamos la cantidad del producto que estaba
-            # registrada originalmente.
-
+            # Descontar la cantidad del producto anterior.
             producto_anterior.stock -= cantidad
+            producto_anterior.save(update_fields=["stock"])
 
-            producto_anterior.save(
-                update_fields=["stock"]
-            )
-
-
-            # Agregamos la cantidad al producto correcto.
-
+            # Agregar la cantidad al producto correcto.
             producto_nuevo.stock += cantidad
-
-            producto_nuevo.save(
-                update_fields=["stock"]
-            )
-
+            producto_nuevo.save(update_fields=["stock"])
 
             # =====================================================
             # SI YA EXISTE LA VARIACIÓN, COMBINAR CANTIDADES
             # =====================================================
-
             if detalle_existente:
-
-                cantidad_anterior_existente = (
-                    detalle_existente.cantidad
-                )
-
                 detalle_existente.cantidad += cantidad
-
-                detalle_existente.save(
-                    update_fields=["cantidad"]
-                )
-
+                detalle_existente.save(update_fields=["cantidad"])
                 detalle.delete()
-
                 detalle_corregido = detalle_existente
-
-                cantidad_nueva = (
-                    detalle_existente.cantidad
-                )
-
+                cantidad_nueva = detalle_existente.cantidad
             else:
-
-                # No existe otro detalle con esa variación.
-                # Simplemente cambiamos la variación.
-
+                # No existe otro detalle: simplemente cambiar la variación.
                 detalle.producto_variacion = producto_nuevo
-
-                detalle.save(
-                    update_fields=["producto_variacion"]
-                )
-
+                detalle.save(update_fields=["producto_variacion"])
                 detalle_corregido = detalle
-
                 cantidad_nueva = cantidad
-
 
             # =====================================================
             # REGISTRAR CORRECCIÓN
             # =====================================================
-
             CorreccionPTerminado.objects.create(
-
-                entrada=entrada,
-
-                detalle_entrada=detalle_corregido,
-
-                tipo_correccion="producto",
-
-                producto_anterior=producto_anterior,
-
-                producto_nuevo=producto_nuevo,
-
-                cantidad_anterior=cantidad,
-
-                cantidad_nueva=cantidad_nueva,
-
-                usuario=request.user
+                entrada=entrada, detalle_entrada=detalle_corregido,
+                tipo_correccion="producto", producto_anterior=producto_anterior,
+                producto_nuevo=producto_nuevo, cantidad_anterior=cantidad,
+                cantidad_nueva=cantidad_nueva, usuario=request.user
             )
-
-
-            messages.success(
-                request,
-                "Producto y presentación corregidos correctamente."
-            )
-
+            messages.success(request, "Producto y presentación corregidos correctamente.")
 
         # =========================================================
         # CANTIDAD INCORRECTA
         # =========================================================
-
         elif tipo == "cantidad":
-
-            cantidad_nueva = request.POST.get(
-                "cantidad_nueva"
-            )
-
-
             try:
-
-                cantidad_nueva = Decimal(
-                    cantidad_nueva
-                )
-
+                cantidad_nueva = Decimal(request.POST.get("cantidad_nueva"))
                 if cantidad_nueva <= 0:
                     raise ValueError
-
-            except (
-                TypeError,
-                ValueError,
-                InvalidOperation
-            ):
-
-                messages.error(
-                    request,
-                    "La cantidad indicada no es válida."
-                )
-
-                return redirect(
-                    "detalle_entrada",
-                    entrada_id=entrada.id
-                )
-
+            except (TypeError, ValueError, InvalidOperation):
+                messages.error(request, "La cantidad indicada no es válida.")
+                return redirect("detalle_entrada", entrada_id=entrada.id)
 
             cantidad_anterior = detalle.cantidad
-
-            diferencia = (
-                cantidad_nueva
-                - cantidad_anterior
+            diferencia = cantidad_nueva - cantidad_anterior
+            producto = ProductoVariacion.objects.select_for_update().get(
+                id=detalle.producto_variacion_id
             )
 
-
-            producto = (
-                ProductoVariacion.objects
-                .select_for_update()
-                .get(
-                    id=detalle.producto_variacion_id
-                )
-            )
-
-
-            # Ajustamos únicamente la diferencia.
-
+            # Ajustar únicamente la diferencia en el inventario.
             producto.stock += diferencia
-
-            producto.save(
-                update_fields=["stock"]
-            )
-
+            producto.save(update_fields=["stock"])
 
             detalle.cantidad = cantidad_nueva
+            detalle.save(update_fields=["cantidad"])
 
-            detalle.save(
-                update_fields=["cantidad"]
-            )
-
-
+            # Registrar corrección de cantidad.
             CorreccionPTerminado.objects.create(
-
-                entrada=entrada,
-
-                detalle_entrada=detalle,
-
-                tipo_correccion="cantidad",
-
-                producto_anterior=producto,
-
-                producto_nuevo=producto,
-
-                cantidad_anterior=cantidad_anterior,
-
-                cantidad_nueva=cantidad_nueva,
-
-                usuario=request.user
+                entrada=entrada, detalle_entrada=detalle,
+                tipo_correccion="cantidad", producto_anterior=producto,
+                producto_nuevo=producto, cantidad_anterior=cantidad_anterior,
+                cantidad_nueva=cantidad_nueva, usuario=request.user
             )
-
-
-            messages.success(
-                request,
-                "Cantidad corregida correctamente."
-            )
-
+            messages.success(request, "Cantidad corregida correctamente.")
 
         # =========================================================
         # ELIMINAR PRODUCTO
         # =========================================================
-
         elif tipo == "eliminar":
-
-            producto = (
-                ProductoVariacion.objects
-                .select_for_update()
-                .get(
-                    id=detalle.producto_variacion_id
-                )
+            producto = ProductoVariacion.objects.select_for_update().get(
+                id=detalle.producto_variacion_id
             )
-
-
             cantidad_anterior = detalle.cantidad
 
-
-            # Revertimos completamente
-            # la cantidad que había agregado la entrada.
-
+            # Revertir completamente la cantidad agregada por la entrada.
             producto.stock -= cantidad_anterior
+            producto.save(update_fields=["stock"])
 
-            producto.save(
-                update_fields=["stock"]
-            )
-
-
+            # Registrar corrección antes de eliminar el detalle.
             CorreccionPTerminado.objects.create(
-
-                entrada=entrada,
-
-                detalle_entrada=None,
-
-                tipo_correccion="eliminar",
-
-                producto_anterior=producto,
-
-                producto_nuevo=None,
-
-                cantidad_anterior=cantidad_anterior,
-
-                cantidad_nueva=Decimal("0.00"),
-
-                usuario=request.user
+                entrada=entrada, detalle_entrada=None,
+                tipo_correccion="eliminar", producto_anterior=producto,
+                producto_nuevo=None, cantidad_anterior=cantidad_anterior,
+                cantidad_nueva=Decimal("0.00"), usuario=request.user
             )
-
-
             detalle.delete()
-
-
-            messages.success(
-                request,
-                "Producto eliminado de la entrada correctamente."
-            )
-
+            messages.success(request, "Producto eliminado de la entrada correctamente.")
 
         # =========================================================
         # TIPO NO VÁLIDO
         # =========================================================
-
         else:
+            messages.error(request, "Tipo de corrección no válido.")
 
-            messages.error(
-                request,
-                "Tipo de corrección no válido."
-            )
+    return redirect("detalle_entrada", entrada_id=entrada.id)
 
 
-    return redirect(
-        "detalle_entrada",
-        entrada_id=entrada.id
-    )
+
+@login_required
+@require_POST
+@requiere_roles("Producto Terminado")
+def agregar_producto_entrada(request, entrada_id):
+    """
+    Agrega un producto a una entrada de producto terminado del día actual.
+
+    Valida la información recibida, verifica que el producto pertenezca
+    al catálogo correspondiente y comprueba que no esté registrado
+    previamente en la entrada. Posteriormente, actualiza las existencias,
+    crea el detalle y registra la corrección realizada.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP POST que contiene
+            'producto_variacion_id' y 'cantidad'.
+        entrada_id (int): Identificador de la entrada de producto
+            terminado a la que se agregará el producto.
+
+    Returns:
+        HttpResponseRedirect: Redirige al detalle de la entrada,
+            mostrando un mensaje de éxito o error según el resultado.
+
+    Notes:
+        - Requiere autenticación, método POST y rol Producto Terminado.
+        - Solo permite modificar entradas correspondientes al día actual.
+        - Ejecuta las operaciones dentro de una transacción atómica.
+        - Utiliza select_for_update() para bloquear los registros
+          correspondientes durante la operación.
+        - Valida que la cantidad sea positiva, finita y tenga
+          como máximo dos decimales.
+        - Solo permite productos y presentaciones activos.
+        - Identifica el catálogo de la entrada mediante su primer detalle.
+        - Impide mezclar productos normales con productos especiales
+          o agregar presentaciones ajenas al catálogo correspondiente.
+        - Evita registrar dos veces la misma variación en una entrada.
+        - Incrementa el stock de la variación seleccionada.
+        - Registra la operación en CorreccionPTerminado con el tipo
+          de corrección 'agregar' y el usuario responsable.
+        - Si ocurre un error de validación, no realiza cambios
+          en las existencias ni en los detalles de la entrada.
+    """
+    with transaction.atomic():
+        entrada = get_object_or_404(EntradaPTerminado.objects.select_for_update(), id=entrada_id)
+        if timezone.localtime(entrada.fecha_entrada).date() != timezone.localdate():
+            messages.error(request, "Solo se pueden agregar productos a entradas del día actual.")
+            return redirect("detalle_entrada", entrada_id=entrada.id)
+
+        try:
+            variacion_id = int(request.POST.get("producto_variacion_id"))
+            cantidad = Decimal(request.POST.get("cantidad"))
+        except (TypeError, ValueError, InvalidOperation):
+            messages.error(request, "El producto o la cantidad indicada no es válido.")
+            return redirect("detalle_entrada", entrada_id=entrada.id)
+
+        if not cantidad.is_finite() or cantidad <= 0 or cantidad.as_tuple().exponent < -2:
+            messages.error(request, "La cantidad debe ser mayor que cero y tener máximo dos decimales.")
+            return redirect("detalle_entrada", entrada_id=entrada.id)
+
+        variacion = ProductoVariacion.objects.select_for_update().select_related(
+            "producto", "presentacion"
+        ).filter(id=variacion_id, producto__estado=True, presentacion__estado=True).first()
+
+        if not variacion:
+            messages.error(request, "El producto seleccionado no existe o está inactivo.")
+            return redirect("detalle_entrada", entrada_id=entrada.id)
+
+        prefijos_especiales = ["ML ", "Y ", "YML ", "YV ", "JP ", "N "]
+        presentaciones_normales = [
+            "Minis", "Chico", "Mediano", "Grande", "250g", "500g",
+            "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
+        ]
+        presentaciones_especiales = {
+            "ML ": ["250g", "230g", "60g", "50g", "150g", "40g"],
+            "Y ": ["200g", "180g", "150g", "120g", "60g", "220g", "250g", "100g", "700g", "650g"],
+            "YML ": ["20g", "70g", "80g", "60g", "65g", "100g", "50g", "45g", "40g", "200g", "150g", "180g", "220g", "500g"],
+            "YV ": ["200g", "180g", "150g", "220g", "60g", "100g", "250g", "700g", "650g"],
+            "JP ": ["750g", "250g", "150g"],
+            "N ": ["620g", "600g"]
+        }
+
+        detalles = DetalleEntradaPTerminado.objects.select_related(
+            "producto_variacion__producto"
+        ).filter(entrada_p_terminado=entrada)
+
+        primer_detalle = detalles.first()
+        if not primer_detalle:
+            messages.error(request, "No se puede determinar el catálogo de una entrada sin productos.")
+            return redirect("detalle_entrada", entrada_id=entrada.id)
+
+        prefijo_entrada = next(
+            (p for p in prefijos_especiales if primer_detalle.producto_variacion.producto.nombre.startswith(p)), None
+        )
+        nombre_producto = variacion.producto.nombre
+        nombre_presentacion = variacion.presentacion.nombre
+
+        if prefijo_entrada:
+            if not nombre_producto.startswith(prefijo_entrada):
+                messages.error(request, "El producto seleccionado no pertenece al tipo de entrada.")
+                return redirect("detalle_entrada", entrada_id=entrada.id)
+            if nombre_presentacion not in presentaciones_especiales[prefijo_entrada]:
+                messages.error(request, "La presentación seleccionada no pertenece al tipo de entrada.")
+                return redirect("detalle_entrada", entrada_id=entrada.id)
+        else:
+            if any(nombre_producto.startswith(p) for p in prefijos_especiales):
+                messages.error(request, "No se puede agregar un producto especial a una entrada normal.")
+                return redirect("detalle_entrada", entrada_id=entrada.id)
+            if nombre_presentacion not in presentaciones_normales:
+                messages.error(request, "La presentación seleccionada no pertenece al catálogo normal.")
+                return redirect("detalle_entrada", entrada_id=entrada.id)
+
+        if detalles.filter(producto_variacion=variacion).exists():
+            messages.error(request, "Este producto y presentación ya están registrados en la entrada.")
+            return redirect("detalle_entrada", entrada_id=entrada.id)
+
+        variacion.stock += cantidad
+        variacion.save(update_fields=["stock"])
+
+        detalle = DetalleEntradaPTerminado.objects.create(
+            entrada_p_terminado=entrada, producto_variacion=variacion, cantidad=cantidad
+        )
+
+        CorreccionPTerminado.objects.create(
+            entrada=entrada, detalle_entrada=detalle, tipo_correccion="agregar",
+            producto_nuevo=variacion, cantidad_nueva=cantidad, usuario=request.user
+        )
+        messages.success(request, "Producto agregado correctamente a la entrada.")
+
+    return redirect("detalle_entrada", entrada_id=entrada_id)
+
+
 
 @login_required
 @requiere_roles("Producto Terminado")
 @require_POST
 def corregir_detalle_salida(request, detalle_id):
+    """
+    Corrige un detalle de salida de producto terminado.
 
+    Permite cambiar la variación de un producto, modificar su cantidad
+    o eliminarlo de una salida registrada durante el día actual.
+
+    Valida que los cambios de producto respeten el catálogo original,
+    que exista inventario suficiente y que las modificaciones en
+    salidas destinadas a rutas puedan reflejarse en su minibodega.
+
+    Las operaciones se realizan dentro de una transacción atómica,
+    bloqueando los registros necesarios para evitar modificaciones
+    simultáneas y registrando las correcciones en el historial.
+
+    Args:
+        request (HttpRequest): Solicitud POST con el tipo de corrección
+            y los datos necesarios para realizarla.
+        detalle_id (int): Identificador del detalle de salida.
+
+    Returns:
+        HttpResponseRedirect: Redirige al detalle de la salida,
+            mostrando un mensaje de confirmación o error.
+
+    Ejemplos de datos POST:
+        Cambiar producto:
+            tipo_correccion: "producto"
+            producto_nuevo_id: "15"
+
+        Corregir cantidad:
+            tipo_correccion: "cantidad"
+            cantidad_nueva: "25"
+
+        Eliminar producto:
+            tipo_correccion: "eliminar"
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado.
+        - Solo permite corregir salidas del día actual.
+        - Conserva el historial mediante CorreccionPTerminado.
+    """
+    # =========================================================
+    # CONFIGURACIÓN DE CATÁLOGOS
+    # =========================================================
     especiales = {
-        "ML": {
-            "nombre": "Mega Lupita",
-            "presentaciones": [
-                "250g", "230g", "60g", "50g", "150g", "40g"
-            ]
-        },
-        "Y": {
-            "nombre": "Yeos",
-            "presentaciones": [
-                "200g", "180g", "150g", "120g", "60g",
-                "220g", "250g", "100g", "700g", "650g"
-            ]
-        },
-        "YML": {
-            "nombre": "Super la merced",
-            "presentaciones": [
-                "20g", "70g", "80g", "60g", "65g",
-                "100g", "50g", "45g", "40g", "200g",
-                "150g", "180g", "220g", "500g"
-            ]
-        },
-        "YV": {
-            "nombre": "Yeos Victoria",
-            "presentaciones": [
-                "200g", "180g", "150g", "220g",
-                "60g", "100g", "250g", "700g", "650g"
-            ]
-        },
-        "JP": {
-            "nombre": "Juaquin Perez",
-            "presentaciones": [
-                "750g", "250g", "150g"
-            ]
-        },
-        "N": {
-            "nombre": "Norma",
-            "presentaciones": [
-                "620g", "600g"
-            ]
-        },
+        "ML": {"nombre": "Mega Lupita", "presentaciones": ["250g", "230g", "60g", "50g", "150g", "40g"]},
+        "Y": {"nombre": "Yeos", "presentaciones": [
+            "200g", "180g", "150g", "120g", "60g", "220g", "250g", "100g", "700g", "650g"
+        ]},
+        "YML": {"nombre": "Super la merced", "presentaciones": [
+            "20g", "70g", "80g", "60g", "65g", "100g", "50g",
+            "45g", "40g", "200g", "150g", "180g", "220g", "500g"
+        ]},
+        "YV": {"nombre": "Yeos Victoria", "presentaciones": [
+            "200g", "180g", "150g", "220g", "60g", "100g", "250g", "700g", "650g"
+        ]},
+        "JP": {"nombre": "Juaquin Perez", "presentaciones": ["750g", "250g", "150g"]},
+        "N": {"nombre": "Norma", "presentaciones": ["620g", "600g"]}
     }
-
     presentaciones_normales = [
-        "Minis",
-        "Chico",
-        "Mediano",
-        "Grande",
-        "250g",
-        "500g",
-        "1kg",
-        "Grande 150g",
-        "Grande 140g",
-        "Pieza",
-        "Kiosko",
+        "Minis", "Chico", "Mediano", "Grande", "250g", "500g",
+        "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
     ]
 
+    # Obtener la salida para conservar la redirección ante errores
+    detalle_base = get_object_or_404(DetalleSalidaPTerminado, id=detalle_id)
+    salida_id = detalle_base.salida_p_terminado_id
+
     try:
-
         with transaction.atomic():
-
             # =====================================================
             # OBTENER DETALLE
             # =====================================================
-
-            detalle = (
-                DetalleSalidaPTerminado.objects
-                .select_for_update()
-                .select_related(
-                    "producto_variacion",
-                    "producto_variacion__producto",
-                    "producto_variacion__presentacion",
-                )
-                .get(id=detalle_id)
-            )
+            detalle = DetalleSalidaPTerminado.objects.select_for_update().select_related(
+                "producto_variacion", "producto_variacion__producto",
+                "producto_variacion__presentacion"
+            ).get(id=detalle_id)
 
             # =====================================================
             # OBTENER SALIDA
             # =====================================================
-
-            salida = (
-                SalidaPTerminado.objects
-                .select_for_update()
-                .get(id=detalle.salida_p_terminado_id)
-            )
+            salida = SalidaPTerminado.objects.select_for_update().get(id=salida_id)
 
             # =====================================================
             # SOLO SE PUEDEN CORREGIR SALIDAS DE HOY
             # =====================================================
-
             if timezone.localtime(salida.fecha_salida).date() != timezone.localdate():
-
-                messages.error(
-                    request,
-                    "Solo se pueden corregir salidas del día actual."
-                )
-
-                return redirect(
-                    "detalle_salida",
-                    salida_id=salida.id
-                )
+                messages.error(request, "Solo se pueden corregir salidas del día actual.")
+                return redirect("detalle_salida", salida_id=salida.id)
 
             # =====================================================
             # DATOS ORIGINALES
             # =====================================================
-
             tipo_correccion = request.POST.get("tipo_correccion")
-
             variacion_anterior_id = detalle.producto_variacion_id
             cantidad_anterior = detalle.cantidad
 
             # =====================================================
             # DETERMINAR SI ES UNA SALIDA A RUTA
             # =====================================================
-
             es_ruta = salida.destino == "opcion1"
-
             minibodega = None
 
             if es_ruta:
-
                 if not salida.ruta_id:
-
-                    messages.error(
-                        request,
-                        "La salida está marcada como Ruta, pero no tiene una ruta asignada."
-                    )
-
-                    return redirect(
-                        "detalle_salida",
-                        salida_id=salida.id
-                    )
+                    messages.error(request, "La salida está marcada como Ruta, pero no tiene una ruta asignada.")
+                    return redirect("detalle_salida", salida_id=salida.id)
 
                 try:
-
-                    minibodega = (
-                        MiniBodega.objects
-                        .select_for_update()
-                        .get(ruta_id=salida.ruta_id)
-                    )
-
+                    minibodega = MiniBodega.objects.select_for_update().get(ruta_id=salida.ruta_id)
                 except MiniBodega.DoesNotExist:
-
-                    messages.error(
-                        request,
-                        "No se encontró la MiniBodega correspondiente a esta ruta."
-                    )
-
-                    return redirect(
-                        "detalle_salida",
-                        salida_id=salida.id
-                    )
+                    messages.error(request, "No se encontró la MiniBodega correspondiente a esta ruta.")
+                    return redirect("detalle_salida", salida_id=salida.id)
 
             # =====================================================
             # CORRECCIÓN DE PRODUCTO
             # =====================================================
-
             if tipo_correccion == "producto":
-
-                producto_nuevo_id = request.POST.get(
-                    "producto_nuevo_id"
-                )
+                producto_nuevo_id = request.POST.get("producto_nuevo_id")
 
                 if not producto_nuevo_id:
-
-                    messages.error(
-                        request,
-                        "Debes seleccionar el nuevo producto."
-                    )
-
-                    return redirect(
-                        "detalle_salida",
-                        salida_id=salida.id
-                    )
+                    messages.error(request, "Debes seleccionar el nuevo producto.")
+                    return redirect("detalle_salida", salida_id=salida.id)
 
                 try:
-
                     producto_nuevo_id = int(producto_nuevo_id)
-
                 except (TypeError, ValueError):
-
-                    messages.error(
-                        request,
-                        "El producto seleccionado no es válido."
-                    )
-
-                    return redirect(
-                        "detalle_salida",
-                        salida_id=salida.id
-                    )
+                    messages.error(request, "El producto seleccionado no es válido.")
+                    return redirect("detalle_salida", salida_id=salida.id)
 
                 # =================================================
                 # OBTENER VARIACIÓN NUEVA
                 # =================================================
-
                 try:
-
-                    variacion_nueva = (
-                        ProductoVariacion.objects
-                        .select_for_update()
-                        .select_related(
-                            "producto",
-                            "presentacion"
-                        )
-                        .get(
-                            id=producto_nuevo_id,
-                            producto__estado=True,
-                            presentacion__estado=True
-                        )
-                    )
-
+                    variacion_nueva = ProductoVariacion.objects.select_for_update().select_related(
+                        "producto", "presentacion"
+                    ).get(id=producto_nuevo_id, producto__estado=True, presentacion__estado=True)
                 except ProductoVariacion.DoesNotExist:
-
-                    messages.error(
-                        request,
-                        "El producto seleccionado no existe o está inactivo."
-                    )
-
-                    return redirect(
-                        "detalle_salida",
-                        salida_id=salida.id
-                    )
+                    messages.error(request, "El producto seleccionado no existe o está inactivo.")
+                    return redirect("detalle_salida", salida_id=salida.id)
 
                 # =================================================
                 # OBTENER VARIACIÓN ANTERIOR BLOQUEADA
                 # =================================================
-
-                variacion_anterior = (
-                    ProductoVariacion.objects
-                    .select_for_update()
-                    .select_related(
-                        "producto",
-                        "presentacion"
-                    )
-                    .get(id=variacion_anterior_id)
-                )
+                variacion_anterior = ProductoVariacion.objects.select_for_update().select_related(
+                    "producto", "presentacion"
+                ).get(id=variacion_anterior_id)
 
                 # =================================================
                 # VALIDAR MISMO CATÁLOGO
                 # =================================================
+                nombre_anterior = variacion_anterior.producto.nombre
+                nombre_nuevo = variacion_nueva.producto.nombre
 
-                nombre_anterior = (
-                    variacion_anterior.producto.nombre
+                prefijo_anterior = next(
+                    (p for p in especiales if nombre_anterior.startswith(f"{p} ")), None
                 )
-
-                nombre_nuevo = (
-                    variacion_nueva.producto.nombre
+                prefijo_nuevo = next(
+                    (p for p in especiales if nombre_nuevo.startswith(f"{p} ")), None
                 )
-
-                prefijo_anterior = None
-                prefijo_nuevo = None
-
-                for prefijo in especiales.keys():
-
-                    if nombre_anterior.startswith(prefijo + " "):
-                        prefijo_anterior = prefijo
-
-                    if nombre_nuevo.startswith(prefijo + " "):
-                        prefijo_nuevo = prefijo
 
                 if prefijo_anterior != prefijo_nuevo:
-
-                    messages.error(
-                        request,
-                        "No puedes cambiar un producto por otro de un catálogo diferente."
-                    )
-
-                    return redirect(
-                        "detalle_salida",
-                        salida_id=salida.id
-                    )
+                    messages.error(request, "No puedes cambiar un producto por otro de un catálogo diferente.")
+                    return redirect("detalle_salida", salida_id=salida.id)
 
                 # =================================================
                 # VALIDAR PRESENTACIÓN
                 # =================================================
-
-                presentacion_nueva = (
-                    variacion_nueva.presentacion.nombre
+                presentaciones_permitidas = (
+                    especiales[prefijo_nuevo]["presentaciones"]
+                    if prefijo_nuevo else presentaciones_normales
                 )
 
-                if prefijo_nuevo:
-
-                    presentaciones_permitidas = especiales[
-                        prefijo_nuevo
-                    ]["presentaciones"]
-
-                else:
-
-                    presentaciones_permitidas = presentaciones_normales
-
-                if presentacion_nueva not in presentaciones_permitidas:
-
-                    messages.error(
-                        request,
-                        "La presentación seleccionada no pertenece a este catálogo."
-                    )
-
-                    return redirect(
-                        "detalle_salida",
-                        salida_id=salida.id
-                    )
+                if variacion_nueva.presentacion.nombre not in presentaciones_permitidas:
+                    messages.error(request, "La presentación seleccionada no pertenece a este catálogo.")
+                    return redirect("detalle_salida", salida_id=salida.id)
 
                 # =================================================
                 # MISMO PRODUCTO
                 # =================================================
-
                 if variacion_anterior.id == variacion_nueva.id:
-
-                    messages.warning(
-                        request,
-                        "El producto seleccionado es el mismo que ya tenía."
-                    )
-
-                    return redirect(
-                        "detalle_salida",
-                        salida_id=salida.id
-                    )
+                    messages.warning(request, "El producto seleccionado es el mismo que ya tenía.")
+                    return redirect("detalle_salida", salida_id=salida.id)
 
                 # =================================================
                 # VALIDAR STOCK DEL PRODUCTO NUEVO
                 # =================================================
-
                 if variacion_nueva.stock < cantidad_anterior:
-
-                    messages.error(
-                        request,
-                        "No hay suficiente stock del nuevo producto para realizar la corrección."
-                    )
-
-                    return redirect(
-                        "detalle_salida",
-                        salida_id=salida.id
-                    )
+                    messages.error(request, "No hay suficiente stock del nuevo producto para realizar la corrección.")
+                    return redirect("detalle_salida", salida_id=salida.id)
 
                 # =================================================
                 # BUSCAR SI YA EXISTE EN LA MISMA SALIDA
                 # =================================================
-
-                detalle_existente = (
-                    DetalleSalidaPTerminado.objects
-                    .select_for_update()
-                    .filter(
-                        salida_p_terminado=salida,
-                        producto_variacion=variacion_nueva
-                    )
-                    .exclude(id=detalle.id)
-                    .first()
-                )
+                detalle_existente = DetalleSalidaPTerminado.objects.select_for_update().filter(
+                    salida_p_terminado=salida, producto_variacion=variacion_nueva
+                ).exclude(id=detalle.id).first()
 
                 # =================================================
                 # STOCK PRINCIPAL
                 # =================================================
-
                 variacion_anterior.stock += cantidad_anterior
-
-                variacion_anterior.save(
-                    update_fields=["stock"]
-                )
-
+                variacion_anterior.save(update_fields=["stock"])
                 variacion_nueva.stock -= cantidad_anterior
-
-                variacion_nueva.save(
-                    update_fields=["stock"]
-                )
+                variacion_nueva.save(update_fields=["stock"])
 
                 # =================================================
                 # MINIBODEGA
                 # =================================================
-
                 if minibodega:
-
-                    detalle_mb_anterior = (
-                        MiniBodegaDetalle.objects
-                        .select_for_update()
-                        .filter(
-                            mini_bodega=minibodega,
-                            producto_variacion=variacion_anterior
-                        )
-                        .first()
-                    )
+                    detalle_mb_anterior = MiniBodegaDetalle.objects.select_for_update().filter(
+                        mini_bodega=minibodega, producto_variacion=variacion_anterior
+                    ).first()
 
                     if not detalle_mb_anterior:
+                        messages.error(request, "No se encontró el producto anterior en la MiniBodega.")
+                        raise ValueError("Detalle de MiniBodega no encontrado.")
 
-                        messages.error(
-                            request,
-                            "No se encontró el producto anterior en la MiniBodega."
-                        )
-
-                        raise ValueError(
-                            "Detalle de MiniBodega no encontrado."
-                        )
-
-                    if (
-                        detalle_mb_anterior.cantidad_actual
-                        < cantidad_anterior
-                    ):
-
-                        messages.error(
-                            request,
-                            "No se puede corregir porque la cantidad disponible en la MiniBodega es menor."
-                        )
-
-                        raise ValueError(
-                            "Cantidad insuficiente en MiniBodega."
-                        )
+                    if detalle_mb_anterior.cantidad_actual < cantidad_anterior:
+                        messages.error(request, "No se puede corregir porque la cantidad disponible en la MiniBodega es menor.")
+                        raise ValueError("Cantidad insuficiente en MiniBodega.")
 
                     # ---------------------------------------------
                     # QUITAR DEL PRODUCTO ANTERIOR
                     # ---------------------------------------------
-
-                    detalle_mb_anterior.cantidad_actual -= (
-                        cantidad_anterior
-                    )
-
-                    detalle_mb_anterior.cantidad_inicial = (
-                        detalle_mb_anterior.cantidad_actual
-                    )
+                    detalle_mb_anterior.cantidad_actual -= cantidad_anterior
+                    detalle_mb_anterior.cantidad_inicial = detalle_mb_anterior.cantidad_actual
 
                     if detalle_mb_anterior.cantidad_actual == 0:
-
                         detalle_mb_anterior.delete()
-
                     else:
-
-                        detalle_mb_anterior.save(
-                            update_fields=[
-                                "cantidad_actual",
-                                "cantidad_inicial"
-                            ]
-                        )
+                        detalle_mb_anterior.save(update_fields=["cantidad_actual", "cantidad_inicial"])
 
                     # ---------------------------------------------
                     # AGREGAR AL PRODUCTO NUEVO
                     # ---------------------------------------------
-
-                    detalle_mb_nuevo, creado = (
-                        MiniBodegaDetalle.objects
-                        .select_for_update()
-                        .get_or_create(
-                            mini_bodega=minibodega,
-                            producto_variacion=variacion_nueva,
-                            defaults={
-                                "cantidad_inicial": Decimal("0"),
-                                "cantidad_actual": Decimal("0"),
-                            }
-                        )
+                    detalle_mb_nuevo, creado = MiniBodegaDetalle.objects.select_for_update().get_or_create(
+                        mini_bodega=minibodega,
+                        producto_variacion=variacion_nueva,
+                        defaults={"cantidad_inicial": Decimal("0"), "cantidad_actual": Decimal("0")}
                     )
-
-                    detalle_mb_nuevo.cantidad_actual += (
-                        cantidad_anterior
-                    )
-
-                    detalle_mb_nuevo.cantidad_inicial = (
-                        detalle_mb_nuevo.cantidad_actual
-                    )
-
-                    detalle_mb_nuevo.save(
-                        update_fields=[
-                            "cantidad_actual",
-                            "cantidad_inicial"
-                        ]
-                    )
+                    detalle_mb_nuevo.cantidad_actual += cantidad_anterior
+                    detalle_mb_nuevo.cantidad_inicial = detalle_mb_nuevo.cantidad_actual
+                    detalle_mb_nuevo.save(update_fields=["cantidad_actual", "cantidad_inicial"])
 
                 # =================================================
                 # REGISTRAR CORRECCIÓN
                 # =================================================
-
                 if detalle_existente:
-
                     detalle_existente.cantidad += cantidad_anterior
-
-                    detalle_existente.precio_unitario = (
-                        variacion_nueva.precio
-                    )
-
-                    detalle_existente.save(
-                        update_fields=[
-                            "cantidad",
-                            "precio_unitario"
-                        ]
-                    )
+                    detalle_existente.precio_unitario = variacion_nueva.precio
+                    detalle_existente.save(update_fields=["cantidad", "precio_unitario"])
 
                     CorreccionPTerminado.objects.create(
-                        salida=salida,
-                        detalle_salida=detalle_existente,
-                        tipo_correccion="producto",
-                        producto_anterior=variacion_anterior,
-                        producto_nuevo=variacion_nueva,
-                        cantidad_anterior=cantidad_anterior,
-                        cantidad_nueva=cantidad_anterior,
-                        usuario=request.user,
+                        salida=salida, detalle_salida=detalle_existente,
+                        tipo_correccion="producto", producto_anterior=variacion_anterior,
+                        producto_nuevo=variacion_nueva, cantidad_anterior=cantidad_anterior,
+                        cantidad_nueva=cantidad_anterior, usuario=request.user
                     )
-
                     detalle.delete()
-
                 else:
-
                     detalle.producto_variacion = variacion_nueva
                     detalle.precio_unitario = variacion_nueva.precio
-
-                    detalle.save(
-                        update_fields=[
-                            "producto_variacion",
-                            "precio_unitario"
-                        ]
-                    )
+                    detalle.save(update_fields=["producto_variacion", "precio_unitario"])
 
                     CorreccionPTerminado.objects.create(
-                        salida=salida,
-                        detalle_salida=detalle,
-                        tipo_correccion="producto",
-                        producto_anterior=variacion_anterior,
-                        producto_nuevo=variacion_nueva,
-                        cantidad_anterior=cantidad_anterior,
-                        cantidad_nueva=cantidad_anterior,
-                        usuario=request.user,
+                        salida=salida, detalle_salida=detalle,
+                        tipo_correccion="producto", producto_anterior=variacion_anterior,
+                        producto_nuevo=variacion_nueva, cantidad_anterior=cantidad_anterior,
+                        cantidad_nueva=cantidad_anterior, usuario=request.user
                     )
 
-                messages.success(
-                    request,
-                    "Producto corregido correctamente."
-                )
+                messages.success(request, "Producto corregido correctamente.")
 
             # =====================================================
             # CORRECCIÓN DE CANTIDAD
             # =====================================================
-
             elif tipo_correccion == "cantidad":
-
-                cantidad_nueva_raw = request.POST.get(
-                    "cantidad_nueva"
-                )
-
                 try:
-
-                    cantidad_nueva = Decimal(
-                        cantidad_nueva_raw
-                    )
-
+                    cantidad_nueva = Decimal(request.POST.get("cantidad_nueva"))
                 except (TypeError, ValueError, InvalidOperation):
-
-                    messages.error(
-                        request,
-                        "La cantidad indicada no es válida."
-                    )
-
-                    return redirect(
-                        "detalle_salida",
-                        salida_id=salida.id
-                    )
+                    messages.error(request, "La cantidad indicada no es válida.")
+                    return redirect("detalle_salida", salida_id=salida.id)
 
                 if cantidad_nueva <= 0:
+                    messages.error(request, "La cantidad debe ser mayor que cero.")
+                    return redirect("detalle_salida", salida_id=salida.id)
 
-                    messages.error(
-                        request,
-                        "La cantidad debe ser mayor que cero."
-                    )
-
-                    return redirect(
-                        "detalle_salida",
-                        salida_id=salida.id
-                    )
-
-                diferencia = (
-                    cantidad_nueva - cantidad_anterior
-                )
-
-                variacion_bloqueada = (
-                    ProductoVariacion.objects
-                    .select_for_update()
-                    .get(id=variacion_anterior_id)
+                diferencia = cantidad_nueva - cantidad_anterior
+                variacion_bloqueada = ProductoVariacion.objects.select_for_update().get(
+                    id=variacion_anterior_id
                 )
 
                 # =================================================
                 # AUMENTAR CANTIDAD
                 # =================================================
-
                 if diferencia > 0:
-
                     if variacion_bloqueada.stock < diferencia:
-
-                        messages.error(
-                            request,
-                            "No hay suficiente stock para aumentar la cantidad de la salida."
-                        )
-
-                        return redirect(
-                            "detalle_salida",
-                            salida_id=salida.id
-                        )
+                        messages.error(request, "No hay suficiente stock para aumentar la cantidad de la salida.")
+                        return redirect("detalle_salida", salida_id=salida.id)
 
                     # Stock principal disminuye
                     variacion_bloqueada.stock -= diferencia
-
-                    variacion_bloqueada.save(
-                        update_fields=["stock"]
-                    )
+                    variacion_bloqueada.save(update_fields=["stock"])
 
                     # MiniBodega aumenta
                     if minibodega:
-
-                        detalle_mb = (
-                            MiniBodegaDetalle.objects
-                            .select_for_update()
-                            .filter(
-                                mini_bodega=minibodega,
-                                producto_variacion=variacion_bloqueada
-                            )
-                            .first()
-                        )
+                        detalle_mb = MiniBodegaDetalle.objects.select_for_update().filter(
+                            mini_bodega=minibodega, producto_variacion=variacion_bloqueada
+                        ).first()
 
                         if not detalle_mb:
-
-                            messages.error(
-                                request,
-                                "No se encontró el producto en la MiniBodega."
-                            )
-
-                            raise ValueError(
-                                "Detalle de MiniBodega no encontrado."
-                            )
+                            messages.error(request, "No se encontró el producto en la MiniBodega.")
+                            raise ValueError("Detalle de MiniBodega no encontrado.")
 
                         detalle_mb.cantidad_actual += diferencia
-
-                        detalle_mb.cantidad_inicial = (
-                            detalle_mb.cantidad_actual
-                        )
-
-                        detalle_mb.save(
-                            update_fields=[
-                                "cantidad_actual",
-                                "cantidad_inicial"
-                            ]
-                        )
+                        detalle_mb.cantidad_inicial = detalle_mb.cantidad_actual
+                        detalle_mb.save(update_fields=["cantidad_actual", "cantidad_inicial"])
 
                 # =================================================
                 # DISMINUIR CANTIDAD
                 # =================================================
-
                 elif diferencia < 0:
-
                     diferencia_reduccion = abs(diferencia)
 
                     # MiniBodega disminuye
                     if minibodega:
-
-                        detalle_mb = (
-                            MiniBodegaDetalle.objects
-                            .select_for_update()
-                            .filter(
-                                mini_bodega=minibodega,
-                                producto_variacion=variacion_bloqueada
-                            )
-                            .first()
-                        )
+                        detalle_mb = MiniBodegaDetalle.objects.select_for_update().filter(
+                            mini_bodega=minibodega, producto_variacion=variacion_bloqueada
+                        ).first()
 
                         if not detalle_mb:
+                            messages.error(request, "No se encontró el producto en la MiniBodega.")
+                            raise ValueError("Detalle de MiniBodega no encontrado.")
 
-                            messages.error(
-                                request,
-                                "No se encontró el producto en la MiniBodega."
-                            )
+                        if detalle_mb.cantidad_actual < diferencia_reduccion:
+                            messages.error(request, "No se puede reducir la salida porque la cantidad disponible en la MiniBodega es menor.")
+                            raise ValueError("Cantidad insuficiente en MiniBodega.")
 
-                            raise ValueError(
-                                "Detalle de MiniBodega no encontrado."
-                            )
-
-                        if (
-                            detalle_mb.cantidad_actual
-                            < diferencia_reduccion
-                        ):
-
-                            messages.error(
-                                request,
-                                "No se puede reducir la salida porque la cantidad disponible en la MiniBodega es menor."
-                            )
-
-                            raise ValueError(
-                                "Cantidad insuficiente en MiniBodega."
-                            )
-
-                        detalle_mb.cantidad_actual -= (
-                            diferencia_reduccion
-                        )
-
-                        detalle_mb.cantidad_inicial = (
-                            detalle_mb.cantidad_actual
-                        )
+                        detalle_mb.cantidad_actual -= diferencia_reduccion
+                        detalle_mb.cantidad_inicial = detalle_mb.cantidad_actual
 
                         if detalle_mb.cantidad_actual == 0:
-
                             detalle_mb.delete()
-
                         else:
-
-                            detalle_mb.save(
-                                update_fields=[
-                                    "cantidad_actual",
-                                    "cantidad_inicial"
-                                ]
-                            )
+                            detalle_mb.save(update_fields=["cantidad_actual", "cantidad_inicial"])
 
                     # Stock principal aumenta
-                    variacion_bloqueada.stock += (
-                        diferencia_reduccion
-                    )
-
-                    variacion_bloqueada.save(
-                        update_fields=["stock"]
-                    )
+                    variacion_bloqueada.stock += diferencia_reduccion
+                    variacion_bloqueada.save(update_fields=["stock"])
 
                 # =================================================
                 # GUARDAR NUEVA CANTIDAD
                 # =================================================
-
                 detalle.cantidad = cantidad_nueva
-
-                detalle.save(
-                    update_fields=["cantidad"]
-                )
+                detalle.save(update_fields=["cantidad"])
 
                 # =================================================
                 # REGISTRAR CORRECCIÓN
                 # =================================================
-
                 CorreccionPTerminado.objects.create(
-                    salida=salida,
-                    detalle_salida=detalle,
-                    tipo_correccion="cantidad",
-                    producto_anterior=variacion_bloqueada,
-                    cantidad_anterior=cantidad_anterior,
-                    cantidad_nueva=cantidad_nueva,
-                    usuario=request.user,
+                    salida=salida, detalle_salida=detalle,
+                    tipo_correccion="cantidad", producto_anterior=variacion_bloqueada,
+                    cantidad_anterior=cantidad_anterior, cantidad_nueva=cantidad_nueva,
+                    usuario=request.user
                 )
-
-                messages.success(
-                    request,
-                    "Cantidad corregida correctamente."
-                )
+                messages.success(request, "Cantidad corregida correctamente.")
 
             # =====================================================
             # ELIMINAR PRODUCTO
             # =====================================================
-
             elif tipo_correccion == "eliminar":
-
-                variacion_bloqueada = (
-                    ProductoVariacion.objects
-                    .select_for_update()
-                    .get(id=variacion_anterior_id)
+                variacion_bloqueada = ProductoVariacion.objects.select_for_update().get(
+                    id=variacion_anterior_id
                 )
 
                 # =================================================
                 # DEVOLVER AL STOCK PRINCIPAL
                 # =================================================
-
                 variacion_bloqueada.stock += cantidad_anterior
-
-                variacion_bloqueada.save(
-                    update_fields=["stock"]
-                )
+                variacion_bloqueada.save(update_fields=["stock"])
 
                 # =================================================
                 # MINIBODEGA
                 # =================================================
-
                 if minibodega:
-
-                    detalle_mb = (
-                        MiniBodegaDetalle.objects
-                        .select_for_update()
-                        .filter(
-                            mini_bodega=minibodega,
-                            producto_variacion=variacion_bloqueada
-                        )
-                        .first()
-                    )
+                    detalle_mb = MiniBodegaDetalle.objects.select_for_update().filter(
+                        mini_bodega=minibodega, producto_variacion=variacion_bloqueada
+                    ).first()
 
                     if not detalle_mb:
+                        messages.error(request, "No se encontró el producto en la MiniBodega.")
+                        raise ValueError("Detalle de MiniBodega no encontrado.")
 
-                        messages.error(
-                            request,
-                            "No se encontró el producto en la MiniBodega."
-                        )
-
-                        raise ValueError(
-                            "Detalle de MiniBodega no encontrado."
-                        )
-
-                    if (
-                        detalle_mb.cantidad_actual
-                        < cantidad_anterior
-                    ):
-
-                        messages.error(
-                            request,
-                            "No se puede eliminar porque la cantidad disponible en la MiniBodega es menor."
-                        )
-
-                        raise ValueError(
-                            "Cantidad insuficiente en MiniBodega."
-                        )
+                    if detalle_mb.cantidad_actual < cantidad_anterior:
+                        messages.error(request, "No se puede eliminar porque la cantidad disponible en la MiniBodega es menor.")
+                        raise ValueError("Cantidad insuficiente en MiniBodega.")
 
                     detalle_mb.cantidad_actual -= cantidad_anterior
-
-                    detalle_mb.cantidad_inicial = (
-                        detalle_mb.cantidad_actual
-                    )
+                    detalle_mb.cantidad_inicial = detalle_mb.cantidad_actual
 
                     if detalle_mb.cantidad_actual == 0:
-
                         detalle_mb.delete()
-
                     else:
-
-                        detalle_mb.save(
-                            update_fields=[
-                                "cantidad_actual",
-                                "cantidad_inicial"
-                            ]
-                        )
+                        detalle_mb.save(update_fields=["cantidad_actual", "cantidad_inicial"])
 
                 # =================================================
                 # REGISTRAR CORRECCIÓN
                 # =================================================
-
                 CorreccionPTerminado.objects.create(
-                    salida=salida,
-                    detalle_salida=detalle,
-                    tipo_correccion="eliminar",
-                    producto_anterior=variacion_bloqueada,
-                    cantidad_anterior=cantidad_anterior,
-                    cantidad_nueva=Decimal("0.00"),
-                    usuario=request.user,
+                    salida=salida, detalle_salida=detalle,
+                    tipo_correccion="eliminar", producto_anterior=variacion_bloqueada,
+                    cantidad_anterior=cantidad_anterior, cantidad_nueva=Decimal("0.00"),
+                    usuario=request.user
                 )
 
                 # =================================================
                 # ELIMINAR DETALLE DE LA SALIDA
                 # =================================================
-
                 detalle.delete()
-
-                messages.success(
-                    request,
-                    "Producto eliminado correctamente."
-                )
+                messages.success(request, "Producto eliminado correctamente.")
 
             else:
-
-                messages.error(
-                    request,
-                    "Tipo de corrección no válido."
-                )
+                messages.error(request, "Tipo de corrección no válido.")
 
     except ValueError:
         pass
 
-    return redirect(
-        "detalle_salida",
-        salida_id=salida.id
-    )
+    return redirect("detalle_salida", salida_id=salida_id)
+
+
+
+@login_required
+@requiere_roles("Producto Terminado")
+@require_POST
+def agregar_producto_salida(request, salida_id):
+    """Agrega un producto a la salida de producto terminado del dia actual.
+    
+    Valida la informacion recibida, verifica la disponibilidad del stock
+    y comprueba que el producto no este registrado previamente en la salida.
+    Descuenta las existencias del almacen principal y, cuando el destino
+    corresponde a una ruta, actualiza tambien el incentario de su minibodega.
+    
+    Finalmente, registra el nuevo detalle de salida y correcion 
+    realizada en el historial correspondiente.
+    Args:
+        request (HttpRequest): Solicitud HTTP POST que contiene
+            'producto_variacion_id' y 'cantidad'.
+        salida_id (int): Identificador de la salida de producto
+            terminado a la que se agregará el producto.
+
+    Returns:
+        HttpResponseRedirect: Redirige al detalle de la salida,
+            mostrando un mensaje de éxito o error de validación.
+    """
+    try:
+        with transaction.atomic():
+            salida = get_object_or_404(SalidaPTerminado.objects.select_for_update(), id=salida_id)
+
+            if timezone.localtime(salida.fecha_salida).date() != timezone.localdate():
+                messages.error(request, "Solo se pueden agregar productos a salidas del día actual.")
+                return redirect("detalle_salida", salida_id=salida.id)
+
+            try:
+                variacion_id = int(request.POST.get("producto_variacion_id"))
+                cantidad = Decimal(request.POST.get("cantidad"))
+            except (TypeError, ValueError, InvalidOperation):
+                messages.error(request, "El producto o la cantidad indicada no es válido.")
+                return redirect("detalle_salida", salida_id=salida.id)
+
+            if cantidad <= 0 or cantidad.as_tuple().exponent < -2:
+                messages.error(request, "La cantidad debe ser mayor que cero y tener máximo dos decimales.")
+                return redirect("detalle_salida", salida_id=salida.id)
+
+            variacion = ProductoVariacion.objects.select_for_update().select_related(
+                "producto", "presentacion"
+            ).filter(id=variacion_id, producto__estado=True, presentacion__estado=True).first()
+
+            if not variacion:
+                messages.error(request, "El producto seleccionado no existe o está inactivo.")
+                return redirect("detalle_salida", salida_id=salida.id)
+
+            if DetalleSalidaPTerminado.objects.filter(
+                salida_p_terminado=salida, producto_variacion=variacion
+            ).exists():
+                messages.error(request, "Este producto y presentación ya están registrados en la salida.")
+                return redirect("detalle_salida", salida_id=salida.id)
+
+            if variacion.stock < cantidad:
+                messages.error(request, "No hay suficiente stock en el almacén para agregar este producto.")
+                return redirect("detalle_salida", salida_id=salida.id)
+
+            minibodega = None
+            if salida.destino == "opcion1":
+                if not salida.ruta_id:
+                    messages.error(request, "La salida está marcada como Ruta, pero no tiene una ruta asignada.")
+                    return redirect("detalle_salida", salida_id=salida.id)
+
+                minibodega = MiniBodega.objects.select_for_update().filter(ruta_id=salida.ruta_id).first()
+                if not minibodega:
+                    messages.error(request, "No se encontró la MiniBodega correspondiente a esta ruta.")
+                    return redirect("detalle_salida", salida_id=salida.id)
+
+            # Descontar del almacén principal
+            variacion.stock -= cantidad
+            variacion.save(update_fields=["stock"])
+
+            # Agregar a la MiniBodega cuando el destino sea Ruta
+            if minibodega:
+                detalle_mb, creado = MiniBodegaDetalle.objects.select_for_update().get_or_create(
+                    mini_bodega=minibodega, producto_variacion=variacion,
+                    defaults={"cantidad_inicial": Decimal("0"), "cantidad_actual": Decimal("0")}
+                )
+                detalle_mb.cantidad_actual += cantidad
+                detalle_mb.cantidad_inicial = detalle_mb.cantidad_actual
+                detalle_mb.save(update_fields=["cantidad_actual", "cantidad_inicial"])
+
+            # Registrar el nuevo detalle de salida
+            detalle = DetalleSalidaPTerminado.objects.create(
+                salida_p_terminado=salida, producto_variacion=variacion,
+                cantidad=cantidad, precio_unitario=variacion.precio
+            )
+
+            # Registrar en el historial de correcciones
+            CorreccionPTerminado.objects.create(
+                salida=salida, detalle_salida=detalle, tipo_correccion="agregar",
+                producto_nuevo=variacion, cantidad_nueva=cantidad, usuario=request.user
+            )
+
+            messages.success(request, "Producto agregado correctamente a la salida.")
+
+    except Exception:
+        messages.error(request, "Ocurrió un error al agregar el producto. No se realizaron cambios.")
+        raise
+
+    return redirect("detalle_salida", salida_id=salida_id)
 
 
 # View de Presentacio de productos terminados----------------------------------------#
 
-from django.shortcuts import render, redirect, get_object_or_404
-from .models import PresentacionProductoTerminado
-from .forms import PresentacionProductoTerminadoForm
 
 @login_required
 @requiere_roles("Recursos Humanos")
 def lista_presentaciones(request):
+    """
+    Muestra el listado de presentaciones de productos terminados.
+
+    Por defecto, consulta únicamente las presentaciones activas.
+    Permite incluir las presentaciones desactivadas mediante el
+    parámetro GET 'mostrar_todos'.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP con los filtros del listado.
+
+    Returns:
+        HttpResponse: Renderiza la lista de presentaciones y el estado
+            del filtro utilizado.
+
+    Ejemplo GET:
+        ?mostrar_todos=1
+
+    Notes:
+        Requiere autenticación y el rol Recursos Humanos.
+    """
     mostrar_todos = request.GET.get('mostrar_todos') == '1'
 
     if mostrar_todos:
@@ -2977,6 +2326,26 @@ def lista_presentaciones(request):
 @login_required
 @requiere_roles("Recursos Humanos")
 def crear_presentacion(request):
+    """
+    Permite registrar una nueva presentación de producto terminado.
+
+    Muestra el formulario mediante GET y procesa los datos enviados
+    por POST, incluyendo archivos adjuntos cuando corresponda.
+    Si el formulario es válido, guarda la presentación y muestra
+    un mensaje de confirmación.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP con los datos y archivos
+            de la nueva presentación.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de creación.
+        HttpResponseRedirect: Redirige al listado de presentaciones
+            cuando el registro se completa correctamente.
+
+    Notes:
+        Requiere autenticación y el rol Recursos Humanos.
+    """
     if request.method == 'POST':
         form = PresentacionProductoTerminadoForm(request.POST, request.FILES)
         if form.is_valid():
@@ -2990,6 +2359,29 @@ def crear_presentacion(request):
 @login_required
 @requiere_roles("Recursos Humanos")
 def editar_presentacion(request, pk):
+    """
+    Permite modificar una presentación de producto terminado existente.
+
+    Recupera la presentación mediante su identificador y muestra
+    un formulario con sus datos actuales. Cuando se envían datos
+    válidos, actualiza la presentación y muestra una confirmación.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP con los datos y archivos
+            que se utilizarán para actualizar la presentación.
+        pk (int): Identificador de la presentación que se editará.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de edición.
+        HttpResponseRedirect: Redirige al listado de presentaciones
+            después de guardar los cambios correctamente.
+
+    Raises:
+        Http404: Si la presentación solicitada no existe.
+
+    Notes:
+        Requiere autenticación y el rol Recursos Humanos.
+    """
     presentacion = get_object_or_404(PresentacionProductoTerminado, pk=pk)
     form = PresentacionProductoTerminadoForm(request.POST or None, request.FILES or None, instance=presentacion)
     if form.is_valid():
@@ -3001,6 +2393,28 @@ def editar_presentacion(request, pk):
 @login_required
 @requiere_roles("Recursos Humanos")
 def eliminar_presentacion(request, pk):
+    """
+    Desactiva una presentación de producto terminado.
+
+    Realiza una eliminación lógica estableciendo el campo 'estado'
+    en False, conservando el registro y sus relaciones existentes
+    en la base de datos.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP que ejecuta la desactivación.
+        pk (int): Identificador de la presentación que se desactivará.
+
+    Returns:
+        HttpResponseRedirect: Redirige al listado de presentaciones
+            mostrando un mensaje de confirmación.
+
+    Raises:
+        Http404: Si la presentación solicitada no existe.
+
+    Notes:
+        - Requiere autenticación y el rol Recursos Humanos.
+        - No elimina físicamente el registro de la base de datos.
+    """
     presentacion = get_object_or_404(PresentacionProductoTerminado, pk=pk)
     presentacion.estado = False
     presentacion.save()
@@ -3011,12 +2425,41 @@ def eliminar_presentacion(request, pk):
 @login_required
 @requiere_roles("Producto Terminado", "Recursos Humanos")
 def historial_entradas(request):
+    """
+    Muestra el historial de entradas de producto terminado.
 
+    Permite consultar las entradas registradas dentro de un rango
+    de fechas, utilizando el día actual como valor predeterminado.
+
+    Obtiene el usuario responsable de cada entrada e identifica
+    mediante una anotación si tiene correcciones registradas
+    en CorreccionPTerminado.
+
+    Los resultados se ordenan por fecha de entrada descendente,
+    mostrando primero los registros más recientes.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP con los parámetros
+            opcionales 'desde' y 'hasta' para filtrar las entradas.
+
+    Returns:
+        HttpResponse: Renderiza el historial de entradas con sus
+            fechas de filtrado y el indicador 'fue_corregida'.
+
+    Ejemplo GET:
+        ?desde=2026-11-01&hasta=2026-11-14
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado
+          o Recursos Humanos.
+        - Si no se especifican fechas, muestra las entradas de hoy.
+        - La anotación 'fue_corregida' indica si existe al menos
+          una corrección asociada a la entrada.
+    """
     hoy = timezone.localdate()
 
     desde = request.GET.get("desde") or hoy.strftime("%Y-%m-%d")
     hasta = request.GET.get("hasta") or hoy.strftime("%Y-%m-%d")
-
     entradas = (
     EntradaPTerminado.objects
     .select_related("usuario")
@@ -3046,142 +2489,147 @@ def historial_entradas(request):
 @login_required
 @requiere_roles("Producto Terminado", "Recursos Humanos")
 def detalle_entrada(request, entrada_id):
+    """
+    Muestra el detalle de una entrada de producto terminado.
 
+    Consulta la información general de la entrada, sus productos,
+    cantidades y presentaciones, además del historial de correcciones.
+
+    Identifica si la entrada pertenece a un catálogo normal o especial
+    (ML, Y, YML, YV, JP o N) para obtener únicamente las variaciones
+    correspondientes a ese catálogo.
+
+    También determina si la entrada fue registrada durante el día
+    actual, proporcionando esta información al template para controlar
+    las opciones de corrección.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para consultar la entrada.
+        entrada_id (int): Identificador de la entrada solicitada.
+
+    Returns:
+        HttpResponse: Renderiza el detalle de la entrada, sus productos,
+            variaciones permitidas, historial de correcciones y el
+            indicador 'es_hoy'.
+
+    Raises:
+        Http404: Si la entrada solicitada no existe.
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado
+          o Recursos Humanos.
+        - Las variaciones se filtran según el catálogo identificado.
+        - Las correcciones se ordenan por fecha e identificador.
+    """
     entrada = get_object_or_404(
-        EntradaPTerminado.objects.select_related("usuario"),
-        id=entrada_id
+        EntradaPTerminado.objects.select_related("usuario"), id=entrada_id
     )
 
-    detalles = (
-        DetalleEntradaPTerminado.objects
-        .filter(entrada_p_terminado=entrada)
-        .select_related(
-            "producto_variacion",
-            "producto_variacion__producto",
-            "producto_variacion__presentacion"
-        )
-        .order_by("id")
-    )
-
-    es_hoy = (
-        timezone.localtime(entrada.fecha_entrada).date() == timezone.localdate()
-    )
+    detalles = DetalleEntradaPTerminado.objects.filter(
+        entrada_p_terminado=entrada
+    ).select_related(
+        "producto_variacion", "producto_variacion__producto",
+        "producto_variacion__presentacion"
+    ).order_by("id")
+    es_hoy = timezone.localtime(entrada.fecha_entrada).date() == timezone.localdate()
 
     # =========================================================
     # DETERMINAR CATÁLOGO DE LA ENTRADA
     # =========================================================
-
-    prefijos_especiales = [
-        "ML ",
-        "Y ",
-        "YML ",
-        "YV ",
-        "JP ",
-        "N ",
-    ]
-
+    prefijos_especiales = ["ML ", "Y ", "YML ", "YV ", "JP ", "N "]
     prefijo_especial = None
 
     for detalle in detalles:
         nombre_producto = detalle.producto_variacion.producto.nombre
-
-        for prefijo in prefijos_especiales:
-            if nombre_producto.startswith(prefijo):
-                prefijo_especial = prefijo
-                break
-
+        prefijo_especial = next(
+            (p for p in prefijos_especiales if nombre_producto.startswith(p)), None
+        )
         if prefijo_especial:
             break
 
     # =========================================================
     # OBTENER VARIACIONES PERMITIDAS
     # =========================================================
+    variaciones = ProductoVariacion.objects.filter(
+        producto__estado=True, presentacion__estado=True
+    )
 
     if prefijo_especial:
-
         # Entrada especial
-        variaciones = (
-            ProductoVariacion.objects
-            .filter(
-                producto__estado=True,
-                producto__nombre__startswith=prefijo_especial,
-                presentacion__estado=True
-            )
-            .select_related(
-                "producto",
-                "presentacion"
-            )
-            .order_by(
-                "producto__nombre",
-                "presentacion__nombre"
-            )
+        variaciones = variaciones.filter(
+            producto__nombre__startswith=prefijo_especial
         )
-
     else:
-
         # Entrada normal
-        variaciones = (
-            ProductoVariacion.objects
-            .filter(
-                producto__estado=True,
-                presentacion__estado=True
-            )
-            .exclude(
-                Q(producto__nombre__startswith="ML ") |
-                Q(producto__nombre__startswith="Y ") |
-                Q(producto__nombre__startswith="YML ") |
-                Q(producto__nombre__startswith="YV ") |
-                Q(producto__nombre__startswith="JP ") |
-                Q(producto__nombre__startswith="N ")
-            )
-            .select_related(
-                "producto",
-                "presentacion"
-            )
-            .order_by(
-                "producto__nombre",
-                "presentacion__nombre"
-            )
-        )
+        filtros_especiales = Q()
+        for prefijo in prefijos_especiales:
+            filtros_especiales |= Q(producto__nombre__startswith=prefijo)
+
+        variaciones = variaciones.exclude(filtros_especiales)
+
+    variaciones = variaciones.select_related(
+        "producto", "presentacion"
+    ).order_by("producto__nombre", "presentacion__nombre")
 
     # =========================================================
     # HISTORIAL DE CORRECCIONES
     # =========================================================
+    correcciones = entrada.correcciones.select_related(
+        "producto_anterior__producto",
+        "producto_anterior__presentacion",
+        "producto_nuevo__producto",
+        "producto_nuevo__presentacion",
+        "usuario"
+    ).order_by("fecha_correccion", "id")
 
-    correcciones = (
-        entrada.correcciones
-        .select_related(
-            "producto_anterior__producto",
-            "producto_anterior__presentacion",
-            "producto_nuevo__producto",
-            "producto_nuevo__presentacion",
-            "usuario"
-        )
-        .order_by("fecha_correccion", "id")
-    )
-
-    return render(
-        request,
-        "ProductoTerminado/entradas/detalle_entrada.html",
-        {
-            "entrada": entrada,
-            "detalles": detalles,
-            "es_hoy": es_hoy,
-            "variaciones": variaciones,
-            "correcciones": correcciones,
-        }
-    )
+    return render(request, "ProductoTerminado/entradas/detalle_entrada.html", {
+        "entrada": entrada,
+        "detalles": detalles,
+        "es_hoy": es_hoy,
+        "variaciones": variaciones,
+        "correcciones": correcciones
+    })
 
 
 
 @login_required
 @requiere_roles("Producto Terminado", "Recursos Humanos")
 def historial_salidas(request):
+    """
+    Muestra el historial de salidas de producto terminado.
+
+    Permite consultar las salidas registradas dentro de un rango
+    de fechas, utilizando el día actual como valor predeterminado.
+
+    Obtiene el usuario y la ruta asociados a cada salida e identifica
+    mediante una anotación si tiene correcciones registradas
+    en CorreccionPTerminado.
+
+    Los resultados se ordenan por fecha de salida descendente,
+    mostrando primero los registros más recientes.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP con los parámetros
+            opcionales 'desde' y 'hasta' para filtrar las salidas.
+
+    Returns:
+        HttpResponse: Renderiza el historial de salidas con sus
+            fechas de filtrado y el indicador 'fue_corregida'.
+
+    Ejemplo GET:
+        ?desde=2026-11-01&hasta=2026-11-14
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado
+          o Recursos Humanos.
+        - Si no se especifican fechas, muestra las salidas de hoy.
+        - La anotación 'fue_corregida' indica si existe al menos
+          una corrección asociada a la salida.
+    """
     hoy=timezone.localdate()
 
     desde=request.GET.get("desde") or hoy.strftime("%Y-%m-%d")
     hasta=request.GET.get("hasta") or hoy.strftime("%Y-%m-%d")
-
     salidas = (
         SalidaPTerminado.objects
         .select_related("usuario", "ruta")
@@ -3198,7 +2646,6 @@ def historial_salidas(request):
         )
         .order_by("-fecha_salida")
     )
-
     return render(
         request,
         "ProductoTerminado/salidas/historial_salidas.html",
@@ -3212,17 +2659,53 @@ def historial_salidas(request):
 @login_required
 @requiere_roles("Producto Terminado", "Recursos Humanos")
 def detalle_salida(request, salida_id):
+    """
+    Muestra el detalle de una salida de producto terminado.
 
+    Consulta los productos, cantidades, presentaciones y el importe
+    total de la salida, además de su historial de correcciones.
+
+    Identifica si pertenece a un catálogo normal o especial para
+    obtener las variaciones correspondientes y determina si la
+    salida fue registrada durante el día actual.
+
+    Permite editar la nota mediante POST, siempre que el usuario
+    tenga los permisos necesarios.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para consultar la salida
+            o actualizar su nota.
+        salida_id (int): Identificador de la salida solicitada.
+
+    Returns:
+        HttpResponse: Renderiza el detalle de la salida, sus productos,
+            total, variaciones permitidas e historial de correcciones.
+        HttpResponseRedirect: Redirige al detalle después de editar la nota.
+        HttpResponseForbidden: Si el usuario no tiene permiso para editarla.
+
+    Raises:
+        Http404: Si la salida solicitada no existe.
+
+    Ejemplo POST:
+        accion: "editar_nota"
+        nota: "Salida para reparto"
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado
+          o Recursos Humanos para acceder.
+        - La edición de notas requiere ser superusuario o tener
+          el rol Administrador o Producto Terminado.
+        - El indicador 'es_hoy' permite identificar las salidas
+          registradas durante el día actual.
+    """
     salida = get_object_or_404(
-        SalidaPTerminado.objects.select_related("usuario", "ruta"),
-        id=salida_id
+        SalidaPTerminado.objects.select_related("usuario", "ruta"), id=salida_id
     )
 
     # =========================================================
     # EDITAR NOTA DE LA SALIDA
     # =========================================================
     if request.method == "POST" and request.POST.get("accion") == "editar_nota":
-
         if not request.user.is_superuser and (
             not request.user.rol or
             request.user.rol.nombre not in ["Administrador", "Producto Terminado"]
@@ -3230,153 +2713,127 @@ def detalle_salida(request, salida_id):
             return HttpResponseForbidden("No tienes permiso para editar la nota.")
 
         nueva_nota = request.POST.get("nota", "").strip()
-
         salida.nota = nueva_nota
         salida.save(update_fields=["nota"])
-
         messages.success(request, "La nota se actualizó correctamente.")
-
         return redirect("detalle_salida", salida_id=salida.id)
 
-    detalles = (
-        DetalleSalidaPTerminado.objects
-        .filter(salida_p_terminado=salida)
-        .select_related(
-            "producto_variacion",
-            "producto_variacion__producto",
-            "producto_variacion__presentacion"
-        )
-        .order_by("id")
-    )
+    detalles = DetalleSalidaPTerminado.objects.filter(
+        salida_p_terminado=salida
+    ).select_related(
+        "producto_variacion", "producto_variacion__producto",
+        "producto_variacion__presentacion"
+    ).order_by("id")
 
     total_salida = sum(
-        (
-            detalle.subtotal
-            for detalle in detalles
-            if detalle.subtotal is not None
-        ),
+        (detalle.subtotal for detalle in detalles if detalle.subtotal is not None),
         Decimal("0.00")
     )
 
     # =========================================================
     # SABER SI LA SALIDA ES DE HOY
     # =========================================================
-
-    es_hoy = (
-        timezone.localtime(salida.fecha_salida).date()
-        == timezone.localdate()
-    )
+    es_hoy = timezone.localtime(salida.fecha_salida).date() == timezone.localdate()
 
     # =========================================================
     # DETERMINAR CATÁLOGO DE LA SALIDA
     # =========================================================
-
-    prefijos_especiales = [
-        "ML ",
-        "Y ",
-        "YML ",
-        "YV ",
-        "JP ",
-        "N ",
-    ]
-
+    prefijos_especiales = ["ML ", "Y ", "YML ", "YV ", "JP ", "N "]
     prefijo_especial = None
 
     for detalle in detalles:
         nombre_producto = detalle.producto_variacion.producto.nombre
-
         for prefijo in prefijos_especiales:
             if nombre_producto.startswith(prefijo):
                 prefijo_especial = prefijo
                 break
-
         if prefijo_especial:
             break
 
     # =========================================================
     # OBTENER VARIACIONES PERMITIDAS
     # =========================================================
-
     if prefijo_especial:
-
-        variaciones = (
-            ProductoVariacion.objects
-            .filter(
-                producto__estado=True,
-                producto__nombre__startswith=prefijo_especial,
-                presentacion__estado=True
-            )
-            .select_related(
-                "producto",
-                "presentacion"
-            )
-            .order_by(
-                "producto__nombre",
-                "presentacion__nombre"
-            )
-        )
-
+        variaciones = ProductoVariacion.objects.filter(
+            producto__estado=True,
+            producto__nombre__startswith=prefijo_especial,
+            presentacion__estado=True
+        ).select_related(
+            "producto", "presentacion"
+        ).order_by("producto__nombre", "presentacion__nombre")
     else:
-
-        variaciones = (
-            ProductoVariacion.objects
-            .filter(
-                producto__estado=True,
-                presentacion__estado=True
-            )
-            .exclude(
-                Q(producto__nombre__startswith="ML ") |
-                Q(producto__nombre__startswith="Y ") |
-                Q(producto__nombre__startswith="YML ") |
-                Q(producto__nombre__startswith="YV ") |
-                Q(producto__nombre__startswith="JP ") |
-                Q(producto__nombre__startswith="N ")
-            )
-            .select_related(
-                "producto",
-                "presentacion"
-            )
-            .order_by(
-                "producto__nombre",
-                "presentacion__nombre"
-            )
-        )
+        variaciones = ProductoVariacion.objects.filter(
+            producto__estado=True, presentacion__estado=True
+        ).exclude(
+            Q(producto__nombre__startswith="ML ") |
+            Q(producto__nombre__startswith="Y ") |
+            Q(producto__nombre__startswith="YML ") |
+            Q(producto__nombre__startswith="YV ") |
+            Q(producto__nombre__startswith="JP ") |
+            Q(producto__nombre__startswith="N ")
+        ).select_related(
+            "producto", "presentacion"
+        ).order_by("producto__nombre", "presentacion__nombre")
 
     # =========================================================
     # HISTORIAL DE CORRECCIONES
     # =========================================================
+    correcciones = salida.correcciones.select_related(
+        "producto_anterior__producto",
+        "producto_anterior__presentacion",
+        "producto_nuevo__producto",
+        "producto_nuevo__presentacion",
+        "usuario"
+    ).order_by("fecha_correccion", "id")
 
-    correcciones = (
-        salida.correcciones
-        .select_related(
-            "producto_anterior__producto",
-            "producto_anterior__presentacion",
-            "producto_nuevo__producto",
-            "producto_nuevo__presentacion",
-            "usuario"
-        )
-        .order_by("fecha_correccion", "id")
-    )
-
-    return render(
-        request,
-        "ProductoTerminado/salidas/detalle_salida.html",
-        {
-            "salida": salida,
-            "detalles": detalles,
-            "total_salida": total_salida,
-            "es_hoy": es_hoy,
-            "variaciones": variaciones,
-            "correcciones": correcciones,
-        }
-    )
+    return render(request, "ProductoTerminado/salidas/detalle_salida.html", {
+        "salida": salida,
+        "detalles": detalles,
+        "total_salida": total_salida,
+        "es_hoy": es_hoy,
+        "variaciones": variaciones,
+        "correcciones": correcciones,
+    })
 
 ## Vistas de Producto Terminado para produccion
-from django.db.models import Case, When, Value, IntegerField
 
 @login_required
 @requiere_roles("Producto Terminado", "Producción")
 def lista_productos_terminados(request):
+    """
+    Muestra el listado de productos terminados y sus variaciones.
+    Consulta las variaciones pertenecientes a productos activos,
+    incluyendo su categoría y presentación, y las organiza según
+    el orden personalizado definido para el reporte diario de
+    producto terminado.
+
+    Los productos normales se muestran primero, respetando el orden
+    establecido de productos y presentaciones. Posteriormente se
+    muestran los productos no incluidos en el orden personalizado
+    y, finalmente, los productos especiales (ML, Y, YML, YV, JP y N),
+    agrupados por catálogo y ordenados según sus presentaciones.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para consultar el listado
+            de productos terminados.
+
+    Returns:
+        HttpResponse: Renderiza el listado de productos terminados
+            con sus variaciones ordenadas mediante 'clave_orden'.
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado
+          o Producción.
+        - Solo incluye variaciones de productos activos.
+        - Utiliza ORDEN_PRODUCTOS_REPORTE_DIARIO_PT y
+          ORDEN_PRESENTACIONES_REPORTE_DIARIO_PT para establecer
+          el orden de los productos normales.
+        - Utiliza ESPECIALES_REPORTE_DIARIO_PT para identificar
+          y ordenar los catálogos especiales.
+        - Los productos y presentaciones no definidos en los
+          órdenes personalizados reciben una posición secundaria.
+        - El ordenamiento se realiza en memoria mediante sort().
+    """
     variaciones = list(ProductoVariacion.objects.filter(
         producto__estado=True
     ).select_related(
@@ -3406,7 +2863,6 @@ def lista_productos_terminados(request):
             orden_presentaciones.get(presentacion, 999),
             presentacion
         )
-
     variaciones.sort(key=clave_orden)
 
     return render(request, 'Produccion/lista_produccion_productoT.html', {
@@ -3419,20 +2875,45 @@ def lista_productos_terminados(request):
 @login_required
 @requiere_roles("Producto Terminado")
 def realizar_corte_pt(request):
-    variaciones = list(
-        ProductoVariacion.objects.filter(
-            producto__estado=True
-        ).select_related('producto', 'presentacion')
-    )
+    """
+    Permite registrar un corte de inventario de producto terminado.
+
+    Muestra las variaciones de productos activos ordenadas según
+    el catálogo personalizado de productos y presentaciones,
+    colocando los productos especiales al final.
+
+    Mediante POST, valida el stock real de cada variación y registra
+    un corte con sus respectivos detalles, comparando las cantidades
+    reales contra las existencias teóricas del sistema.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para mostrar el formulario
+            o registrar un corte de inventario.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de corte de inventario.
+        HttpResponseRedirect: Redirige al listado de cortes cuando
+            el registro se completa correctamente.
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado.
+        - Todas las variaciones deben tener un stock real válido
+          y no negativo.
+        - El corte y sus detalles se registran en una transacción atómica.
+        - El estado inicial es 'correcto' y cambia a 'pendiente'
+          si existe alguna diferencia entre el stock real y el teórico.
+        - No modifica directamente las existencias de los productos.
+    """
+    variaciones = list(ProductoVariacion.objects.filter(
+        producto__estado=True
+    ).select_related('producto', 'presentacion'))
 
     # Orden personalizado de productos y presentaciones
     orden_productos = {
-        nombre.upper(): i
-        for i, nombre in enumerate(ORDEN_PRODUCTOS_REPORTE_DIARIO_PT)
+        nombre.upper(): i for i, nombre in enumerate(ORDEN_PRODUCTOS_REPORTE_DIARIO_PT)
     }
     orden_presentaciones = {
-        nombre.upper(): i
-        for i, nombre in enumerate(ORDEN_PRESENTACIONES_REPORTE_DIARIO_PT)
+        nombre.upper(): i for i, nombre in enumerate(ORDEN_PRESENTACIONES_REPORTE_DIARIO_PT)
     }
     prefijos_especiales = ("ML ", "Y ", "YML ", "YV ", "JP ", "N ")
 
@@ -3465,12 +2946,10 @@ def realizar_corte_pt(request):
                     messages.error(
                         request,
                         f"No se recibió el stock real de "
-                        f"{variacion.producto.nombre} - "
-                        f"{variacion.presentacion.nombre}."
+                        f"{variacion.producto.nombre} - {variacion.presentacion.nombre}."
                     )
                     return render(request, 'ProductoTerminado/cortes/realizar_corte.html', {
-                        'form': form,
-                        'variaciones': variaciones,
+                        'form': form, 'variaciones': variaciones,
                     })
 
                 try:
@@ -3479,24 +2958,20 @@ def realizar_corte_pt(request):
                     messages.error(
                         request,
                         f"El stock real de "
-                        f"{variacion.producto.nombre} - "
-                        f"{variacion.presentacion.nombre} no es válido."
+                        f"{variacion.producto.nombre} - {variacion.presentacion.nombre} no es válido."
                     )
                     return render(request, 'ProductoTerminado/cortes/realizar_corte.html', {
-                        'form': form,
-                        'variaciones': variaciones,
+                        'form': form, 'variaciones': variaciones,
                     })
 
                 if stock_real < Decimal('0'):
                     messages.error(
                         request,
                         f"El stock real de "
-                        f"{variacion.producto.nombre} - "
-                        f"{variacion.presentacion.nombre} no puede ser negativo."
+                        f"{variacion.producto.nombre} - {variacion.presentacion.nombre} no puede ser negativo."
                     )
                     return render(request, 'ProductoTerminado/cortes/realizar_corte.html', {
-                        'form': form,
-                        'variaciones': variaciones,
+                        'form': form, 'variaciones': variaciones,
                     })
 
                 stocks_reales[variacion.id] = stock_real
@@ -3535,16 +3010,12 @@ def realizar_corte_pt(request):
 
             messages.success(request, "Corte de inventario registrado correctamente.")
             return redirect('lista_cortes_pt')
-
         else:
             messages.error(request, "Corrige los errores del formulario.")
     else:
         form = CorteInventarioPTerminadoForm()
 
-    context = {
-        'form': form,
-        'variaciones': variaciones,
-    }
+    context = {'form': form, 'variaciones': variaciones}
     return render(request, 'ProductoTerminado/cortes/realizar_corte.html', context)
 
 
@@ -3554,7 +3025,29 @@ def realizar_corte_pt(request):
 @login_required
 @requiere_roles("Producto Terminado")
 def lista_cortes_pt(request):
+    """
+    Muestra el historial de cortes de inventario de producto terminado.
 
+    Consulta todos los cortes registrados, incluyendo la información
+    del usuario responsable de cada uno.
+
+    Los resultados se ordenan por fecha descendente, mostrando
+    primero los cortes más recientes.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para consultar
+            el listado de cortes de inventario.
+
+    Returns:
+        HttpResponse: Renderiza el historial de cortes con sus
+            respectivos datos y estados.
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado.
+        - Incluye todos los cortes, independientemente de su estado.
+        - Utiliza select_related() para obtener la información
+          del usuario asociado a cada corte.
+    """
     cortes = CorteInventarioPTerminado.objects.all().select_related(
         'usuario'
     ).order_by('-fecha')
@@ -3570,6 +3063,43 @@ def lista_cortes_pt(request):
 @login_required
 @requiere_roles("Producto Terminado")
 def ajustar_inventario_pt(request, corte_id):
+    """
+    Permite consultar y aplicar los ajustes de un corte de inventario.
+
+    Obtiene el corte solicitado y sus detalles, incluyendo los
+    productos y presentaciones asociados, organizados mediante
+    la función ordenar_detalles_corte_pt().
+
+    Mediante POST, actualiza el stock de las variaciones que presentan
+    diferencias, asignándoles la cantidad real registrada en el corte.
+
+    Una vez procesados los detalles, cambia el estado del corte
+    a 'ajustado' y muestra un mensaje de confirmación.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para consultar
+            o aplicar los ajustes de inventario.
+        corte_id (int): Identificador del corte de inventario.
+
+    Returns:
+        HttpResponse: Renderiza el detalle del corte con los
+            productos y diferencias registradas.
+        HttpResponseRedirect: Redirige al listado de cortes
+            después de aplicar los ajustes.
+
+    Raises:
+        Http404: Si el corte solicitado no existe.
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado.
+        - Solo modifica las variaciones cuya diferencia sea
+          distinta de cero.
+        - El stock se establece directamente al valor registrado
+          en 'stock_real', sin sumar ni restar la diferencia.
+        - El estado del corte cambia a 'ajustado' después del POST.
+        - No comprueba el estado anterior del corte antes de aplicar
+          los ajustes.
+    """    
     corte = get_object_or_404(CorteInventarioPTerminado, id=corte_id)
 
     detalles = ordenar_detalles_corte_pt(
@@ -3605,6 +3135,33 @@ def ajustar_inventario_pt(request, corte_id):
 @login_required
 @requiere_roles("Producto Terminado")
 def detalle_corte_pt(request, corte_id):
+    """
+    Muestra el detalle de un corte de inventario de producto terminado.
+
+    Obtiene el corte solicitado y sus detalles, incluyendo los
+    productos y presentaciones asociados a cada variación.
+
+    Organiza los detalles mediante ordenar_detalles_corte_pt()
+    antes de enviarlos al template para su visualización.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para consultar el corte.
+        corte_id (int): Identificador del corte de inventario.
+
+    Returns:
+        HttpResponse: Renderiza el detalle del corte con sus
+            productos, presentaciones y cantidades registradas.
+
+    Raises:
+        Http404: Si el corte solicitado no existe.
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado.
+        - Permite consultar cortes independientemente de su estado.
+        - Utiliza select_related() para obtener los productos
+          y presentaciones asociados a cada detalle.
+        - No modifica las existencias ni el estado del corte.
+    """
     corte = get_object_or_404(CorteInventarioPTerminado, id=corte_id)
 
     detalles = ordenar_detalles_corte_pt(
@@ -3624,6 +3181,35 @@ def detalle_corte_pt(request, corte_id):
 
 
 def ordenar_detalles_corte_pt(detalles):
+    """
+    Ordena los detalles de un corte de inventario de producto terminado.
+
+    Aplica el orden personalizado de productos y presentaciones
+    establecido para el reporte diario de producto terminado.
+
+    Los productos normales se muestran primero, respetando el orden
+    configurado. Los productos no incluidos en el catálogo de orden
+    se organizan alfabéticamente y los productos especiales
+    (ML, Y, YML, YV, JP y N) se colocan al final.
+
+    Args:
+        detalles (Iterable): Colección de detalles de corte que
+            contienen una variación de producto terminado.
+
+    Returns:
+        list: Nueva lista de detalles ordenados según el producto,
+            la presentación y su clasificación como especial.
+
+    Notes:
+        - Utiliza ORDEN_PRODUCTOS_REPORTE_DIARIO_PT para establecer
+          el orden personalizado de productos.
+        - Utiliza ORDEN_PRESENTACIONES_REPORTE_DIARIO_PT para ordenar
+          las presentaciones.
+        - Identifica los productos especiales mediante sus prefijos.
+        - Ignora diferencias entre mayúsculas y minúsculas, así
+          como espacios al inicio y al final de los nombres.
+        - Utiliza sorted() y no modifica la colección original.
+    """
     orden_productos = {nombre.upper(): i for i, nombre in enumerate(ORDEN_PRODUCTOS_REPORTE_DIARIO_PT)}
     orden_presentaciones = {nombre.upper(): i for i, nombre in enumerate(ORDEN_PRESENTACIONES_REPORTE_DIARIO_PT)}
     prefijos_especiales = ("ML ", "Y ", "YML ", "YV ", "JP ", "N ")
@@ -3647,17 +3233,7 @@ def ordenar_detalles_corte_pt(detalles):
 
 
 # PARA EL DASSBOAR
-
-
-
 # Graficas prueba#
-
-from rest_framework.decorators import api_view
-from rest_framework.response import Response
-from django.db.models import Sum
-from .models import  ProductoTerminado
-from django.utils.timezone import now, timedelta
-
 
 
 @api_view(['GET'])
@@ -3672,6 +3248,63 @@ def stock_productos(request):
 @login_required
 @requiere_roles("Producto Terminado", "Recursos Humanos")
 def reporte_salidas_semanales_pt(request):
+    """
+    Genera un reporte semanal de salidas de producto terminado en formato JSON.
+
+    Consulta las cantidades de productos terminados que salieron durante
+    una o varias semanas seleccionadas, agrupándolas por variación
+    de producto y presentación.
+
+    Permite filtrar las salidas por destino y, cuando el destino
+    es 'opcion1', también por ruta. Los resultados se organizan
+    según el orden personalizado de productos y presentaciones.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP con los parámetros
+            opcionales 'destino', 'ruta' y 'semanas'.
+
+    Returns:
+        JsonResponse: Devuelve un objeto JSON con las semanas consultadas,
+            el destino, la ruta, los productos y sus cantidades totales,
+            además del orden de presentaciones.
+
+    Ejemplo GET:
+        ?destino=opcion1&ruta=3&semanas=2026-11-04,2026-11-11
+
+    Estructura JSON:
+        {
+            "semanas": [{"inicio": "2026-11-04", "fin": "2026-11-10"}],
+            "destino": "opcion1",
+            "ruta": "3",
+            "productos": [
+                {
+                    "producto_variacion_id": 1,
+                    "producto": "PISTACHE",
+                    "presentacion": "Chico",
+                    "total_salido": 25.0,
+                    "grupo": "NORMALES"
+                }
+            ],
+            "orden_presentaciones": ["Minis", "Chico", "Mediano"]
+        }
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado
+          o Recursos Humanos.
+        - Si no se especifican semanas válidas, utiliza la semana
+          actual, comenzando el miércoles.
+        - Cada semana comprende siete días, de miércoles a martes.
+        - Excluye los domingos del cálculo de salidas.
+        - Solo considera detalles con cantidades mayores que cero.
+        - Los destinos válidos son opcion1, opcion2, opcion3 y opcion4.
+        - El filtro de ruta únicamente se aplica para opcion1
+          y acepta identificadores del 1 al 11.
+        - Agrupa las cantidades mediante Sum('cantidad').
+        - Identifica los productos especiales por sus prefijos
+          ML, Y, YML, YV, JP y N.
+        - Devuelve las cantidades totales convertidas a float.
+        - No modifica las existencias ni los registros de salidas.
+    """
     destino = request.GET.get('destino', 'todos')
     destinos_validos = {'opcion1', 'opcion2', 'opcion3', 'opcion4'}
     if destino not in destinos_validos: destino = 'todos'
@@ -3757,249 +3390,146 @@ def reporte_salidas_semanales_pt(request):
 
 @login_required
 @requiere_roles("Producto Terminado","Recursos Humanos")
-def detalle_salida_semanal_pt(
-    request,
-    producto_variacion_id
-):
+def detalle_salida_semanal_pt(request, producto_variacion_id):
+    """
+    Obtiene el desglose semanal de salidas de una variación de producto terminado.
 
-    destino = request.GET.get(
-        'destino',
-        'opcion1'
-    )
+    Consulta las salidas registradas durante una o varias semanas,
+    agrupando las cantidades por repartidor y día de la semana.
+    Permite filtrar por destino y ruta, excluyendo los domingos.
 
-    destinos_validos = {
-        'opcion1',
-        'opcion2',
-        'opcion3',
-        'opcion4',
-    }
+    Args:
+        request (HttpRequest): Solicitud HTTP con los parámetros
+            opcionales 'destino', 'ruta' y 'semanas'.
+        producto_variacion_id (int): Identificador de la variación
+            de producto terminado que se desea consultar.
+
+    Returns:
+        JsonResponse: Devuelve el identificador de la variación,
+            las semanas consultadas, el destino y las cantidades
+            distribuidas por repartidor y día.
+
+    Ejemplo GET:
+        ?destino=opcion1&ruta=3&semanas=2026-11-04,2026-11-11
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado
+          o Recursos Humanos.
+        - Si no se especifican semanas válidas, utiliza la actual,
+          comenzando el miércoles.
+        - Cada semana comprende siete días, de miércoles a martes.
+        - Excluye los domingos y las cantidades menores o iguales a cero.
+        - Solo incluye salidas asociadas a rutas con un usuario asignado.
+        - Agrupa las cantidades por repartidor y calcula su total.
+        - No modifica las existencias ni los registros de salidas.
+    """
+    destino = request.GET.get('destino', 'opcion1')
+    destinos_validos = {'opcion1', 'opcion2', 'opcion3', 'opcion4'}
 
     if destino not in destinos_validos:
         destino = 'opcion1'
 
-
     ruta_param = request.GET.get('ruta', 'todas')
     ruta_id = int(ruta_param) if ruta_param.isdigit() and 1 <= int(ruta_param) <= 11 else None
-    semanas_param = request.GET.get(
-        'semanas',
-        ''
-    )
-
+    semanas_param = request.GET.get('semanas', '')
     semanas = []
 
     if semanas_param:
-
         for fecha_str in semanas_param.split(','):
-
             try:
-
-                fecha = datetime.strptime(
-                    fecha_str,
-                    '%Y-%m-%d'
-                ).date()
-
+                fecha = datetime.strptime(fecha_str, '%Y-%m-%d').date()
                 semanas.append(fecha)
-
             except ValueError:
                 continue
 
-
     # Si no hay semanas, usar la actual
-
     if not semanas:
-
         hoy = now().date()
-
-        dias_desde_miercoles = (
-            hoy.weekday() - 2
-        ) % 7
-
-        inicio_semana = (
-            hoy -
-            timedelta(days=dias_desde_miercoles)
-        )
-
-        semanas = [
-            inicio_semana
-        ]
-
+        dias_desde_miercoles = (hoy.weekday() - 2) % 7
+        inicio_semana = hoy - timedelta(days=dias_desde_miercoles)
+        semanas = [inicio_semana]
 
     # Construir filtro para todas las semanas
-
     filtros_semana = []
 
     for inicio_semana in semanas:
-
-        fin_semana = (
-            inicio_semana +
-            timedelta(days=6)
-        )
-
-        domingo = (
-            inicio_semana +
-            timedelta(days=4)
-        )
+        fin_semana = inicio_semana + timedelta(days=6)
+        domingo = inicio_semana + timedelta(days=4)
 
         filtros_semana.append(
-            Q(
-                salida_p_terminado__fecha_salida__date__range=(
-                    inicio_semana,
-                    fin_semana
-                )
-            )
-            &
-            ~Q(
-                salida_p_terminado__fecha_salida__date=domingo
-            )
+            Q(salida_p_terminado__fecha_salida__date__range=(inicio_semana, fin_semana)) &
+            ~Q(salida_p_terminado__fecha_salida__date=domingo)
         )
-
 
     filtro_semanas = filtros_semana[0]
 
     for filtro in filtros_semana[1:]:
-
         filtro_semanas |= filtro
 
-
-    detalles = (
-        DetalleSalidaPTerminado.objects
-        .filter(
-            Q(
-                producto_variacion_id=producto_variacion_id
-            )
-            & filtro_semanas
-            & Q(
-                salida_p_terminado__destino=destino
-            )
-            & Q(
-                cantidad__gt=0
-            )
-        )
-        .select_related(
-            'salida_p_terminado__ruta__usuario'
-        )
-    )
+    detalles = DetalleSalidaPTerminado.objects.filter(
+        Q(producto_variacion_id=producto_variacion_id) &
+        filtro_semanas &
+        Q(salida_p_terminado__destino=destino) &
+        Q(cantidad__gt=0)
+    ).select_related('salida_p_terminado__ruta__usuario')
 
     if ruta_id is not None:
         detalles = detalles.filter(salida_p_terminado__ruta_id=ruta_id)
 
-
     repartidores = {}
 
-
     for detalle in detalles:
-
         salida = detalle.salida_p_terminado
-
         fecha = salida.fecha_salida.date()
-
         repartidor = None
 
         if salida.ruta and salida.ruta.usuario:
-
             repartidor = salida.ruta.usuario
-
 
         if repartidor is None:
             continue
 
-
         repartidor_id = repartidor.id
 
-
         if repartidor_id not in repartidores:
-
             repartidores[repartidor_id] = {
-
-                'repartidor_id':
-                    repartidor_id,
-
-                'repartidor': (
-                    repartidor.get_full_name()
-                    or repartidor.username
-                ),
-
+                'repartidor_id': repartidor_id,
+                'repartidor': repartidor.get_full_name() or repartidor.username,
                 'miercoles': 0,
                 'jueves': 0,
                 'viernes': 0,
                 'sabado': 0,
                 'lunes': 0,
                 'martes': 0,
-
                 'total': 0,
             }
 
-
-        cantidad = float(
-            detalle.cantidad
-        )
-
+        cantidad = float(detalle.cantidad)
         dia_semana = fecha.weekday()
 
-
         if dia_semana == 2:
-
-            repartidores[
-                repartidor_id
-            ]['miercoles'] += cantidad
-
+            repartidores[repartidor_id]['miercoles'] += cantidad
         elif dia_semana == 3:
-
-            repartidores[
-                repartidor_id
-            ]['jueves'] += cantidad
-
+            repartidores[repartidor_id]['jueves'] += cantidad
         elif dia_semana == 4:
-
-            repartidores[
-                repartidor_id
-            ]['viernes'] += cantidad
-
+            repartidores[repartidor_id]['viernes'] += cantidad
         elif dia_semana == 5:
-
-            repartidores[
-                repartidor_id
-            ]['sabado'] += cantidad
-
+            repartidores[repartidor_id]['sabado'] += cantidad
         elif dia_semana == 0:
-
-            repartidores[
-                repartidor_id
-            ]['lunes'] += cantidad
-
+            repartidores[repartidor_id]['lunes'] += cantidad
         elif dia_semana == 1:
+            repartidores[repartidor_id]['martes'] += cantidad
 
-            repartidores[
-                repartidor_id
-            ]['martes'] += cantidad
-
-
-        repartidores[
-            repartidor_id
-        ]['total'] += cantidad
-
+        repartidores[repartidor_id]['total'] += cantidad
 
     return JsonResponse({
-
-        'producto_variacion_id':
-            producto_variacion_id,
-
+        'producto_variacion_id': producto_variacion_id,
         'semanas': [
-            {
-                'inicio': str(fecha),
-                'fin': str(
-                    fecha + timedelta(days=6)
-                )
-            }
+            {'inicio': str(fecha), 'fin': str(fecha + timedelta(days=6))}
             for fecha in semanas
         ],
-
         'destino': destino,
-
-        'repartidores':
-            list(
-                repartidores.values()
-            ),
+        'repartidores': list(repartidores.values()),
     })
 
 
@@ -4007,16 +3537,46 @@ def detalle_salida_semanal_pt(
 @login_required
 @requiere_roles("Producto Terminado","Recursos Humanos")
 def resumen_destinos_salida_semanal_pt(request, producto_variacion_id):
+    """
+    Genera un resumen semanal de salidas de producto terminado por destino.
 
+    Consulta las cantidades registradas de una variación de producto
+    durante una o varias semanas, agrupándolas por destino y fecha.
+    Distribuye las cantidades entre los días de operación y calcula
+    los totales por destino, por día y el total general.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP con el parámetro
+            opcional 'semanas', que contiene fechas separadas por comas.
+        producto_variacion_id (int): Identificador de la variación
+            de producto terminado que se desea consultar.
+
+    Returns:
+        JsonResponse: Devuelve las semanas consultadas, las cantidades
+            por destino y día, los totales diarios y el total general.
+
+    Ejemplo GET:
+        ?semanas=2026-11-04,2026-11-11
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado
+          o Recursos Humanos.
+        - Si no se especifican semanas válidas, utiliza la actual,
+          comenzando el miércoles.
+        - Cada semana comprende siete días, de miércoles a martes.
+        - Excluye los domingos y las cantidades menores o iguales a cero.
+        - Agrupa las salidas por destino y fecha mediante Sum().
+        - Los destinos son Ruta, Mitsu, Maestro y Otros.
+        - Las cantidades se convierten a float para calcular los totales.
+        - No modifica las existencias ni los registros de salidas.
+    """
     semanas_param = request.GET.get('semanas', '')
     semanas = []
 
     if semanas_param:
         for fecha_str in semanas_param.split(','):
             try:
-                fecha = datetime.strptime(
-                    fecha_str, '%Y-%m-%d'
-                ).date()
+                fecha = datetime.strptime(fecha_str, '%Y-%m-%d').date()
                 semanas.append(fecha)
             except ValueError:
                 continue
@@ -4036,16 +3596,8 @@ def resumen_destinos_salida_semanal_pt(request, producto_variacion_id):
         domingo = inicio_semana + timedelta(days=4)
 
         filtros_semana.append(
-            Q(
-                salida_p_terminado__fecha_salida__date__range=(
-                    inicio_semana,
-                    fin_semana
-                )
-            )
-            &
-            ~Q(
-                salida_p_terminado__fecha_salida__date=domingo
-            )
+            Q(salida_p_terminado__fecha_salida__date__range=(inicio_semana, fin_semana)) &
+            ~Q(salida_p_terminado__fecha_salida__date=domingo)
         )
 
     filtro_semanas = filtros_semana[0]
@@ -4053,28 +3605,16 @@ def resumen_destinos_salida_semanal_pt(request, producto_variacion_id):
     for filtro in filtros_semana[1:]:
         filtro_semanas |= filtro
 
-    detalles = (
-        DetalleSalidaPTerminado.objects
-        .filter(
-            Q(producto_variacion_id=producto_variacion_id)
-            & filtro_semanas
-            & Q(cantidad__gt=0)
-        )
-        .values(
-            'salida_p_terminado__destino',
-            'salida_p_terminado__fecha_salida__date'
-        )
-        .annotate(total=Sum('cantidad'))
-    )
+    detalles = DetalleSalidaPTerminado.objects.filter(
+        Q(producto_variacion_id=producto_variacion_id) &
+        filtro_semanas &
+        Q(cantidad__gt=0)
+    ).values(
+        'salida_p_terminado__destino',
+        'salida_p_terminado__fecha_salida__date'
+    ).annotate(total=Sum('cantidad'))
 
-    dias = [
-        'miercoles',
-        'jueves',
-        'viernes',
-        'sabado',
-        'lunes',
-        'martes'
-    ]
+    dias = ['miercoles', 'jueves', 'viernes', 'sabado', 'lunes', 'martes']
 
     nombres_destinos = {
         'opcion1': 'Ruta',
@@ -4102,7 +3642,6 @@ def resumen_destinos_salida_semanal_pt(request, producto_variacion_id):
     }
 
     for item in detalles:
-
         codigo = item['salida_p_terminado__destino']
         fecha = item['salida_p_terminado__fecha_salida__date']
 
@@ -4115,7 +3654,6 @@ def resumen_destinos_salida_semanal_pt(request, producto_variacion_id):
             continue
 
         cantidad = float(item['total'])
-
         destinos[codigo][dia] += cantidad
         destinos[codigo]['total'] += cantidad
 
@@ -4124,17 +3662,12 @@ def resumen_destinos_salida_semanal_pt(request, producto_variacion_id):
         for dia in dias
     }
 
-    total_general = sum(
-        destino['total'] for destino in destinos.values()
-    )
+    total_general = sum(destino['total'] for destino in destinos.values())
 
     return JsonResponse({
         'producto_variacion_id': producto_variacion_id,
         'semanas': [
-            {
-                'inicio': str(fecha),
-                'fin': str(fecha + timedelta(days=6))
-            }
+            {'inicio': str(fecha), 'fin': str(fecha + timedelta(days=6))}
             for fecha in semanas
         ],
         'destinos': list(destinos.values()),
@@ -4148,154 +3681,110 @@ def resumen_destinos_salida_semanal_pt(request, producto_variacion_id):
 @login_required
 @requiere_roles("Producto Terminado","Recursos Humanos")
 def semanas_disponibles_salidas_pt(request):
+    """
+    Obtiene las semanas operativas disponibles con salidas de producto terminado.
 
-    primer_detalle = (
-        DetalleSalidaPTerminado.objects
-        .filter(
-            cantidad__gt=0
-        )
-        .order_by(
-            'salida_p_terminado__fecha_salida'
-        )
-        .first()
-    )
+    Identifica la primera salida registrada con cantidad positiva y
+    recorre las semanas desde esa fecha hasta la semana actual.
+    Solo incluye aquellas semanas que contienen movimientos válidos,
+    excluyendo los domingos.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para consultar las
+            semanas disponibles.
+
+    Returns:
+        JsonResponse: Devuelve una lista de semanas con sus fechas
+            de inicio, fin y año correspondiente.
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado
+          o Recursos Humanos.
+        - La semana operativa comprende de miércoles a martes.
+        - Solo considera detalles con cantidades mayores que cero.
+        - Excluye los movimientos registrados en domingo.
+        - Si no existen salidas, devuelve una lista vacía.
+        - Las semanas se presentan de la más reciente a la más antigua.
+        - No modifica los registros ni las existencias de inventario.
+    """
+    primer_detalle = DetalleSalidaPTerminado.objects.filter(
+        cantidad__gt=0
+    ).order_by('salida_p_terminado__fecha_salida').first()
 
     if not primer_detalle:
+        return JsonResponse({'semanas': []})
 
-        return JsonResponse({
-            'semanas': []
-        })
-
-
-    primera_fecha = (
-        primer_detalle
-        .salida_p_terminado
-        .fecha_salida
-        .date()
-    )
-
-
+    primera_fecha = primer_detalle.salida_p_terminado.fecha_salida.date()
     hoy = now().date()
-
 
     # =========================================================
     # SEMANA OPERATIVA ACTUAL
     # Miércoles -> Martes
     # =========================================================
-
-    dias_desde_miercoles = (
-        hoy.weekday() - 2
-    ) % 7
-
-
-    inicio_semana_actual = (
-        hoy - timedelta(
-            days=dias_desde_miercoles
-        )
-    )
-
+    dias_desde_miercoles = (hoy.weekday() - 2) % 7
+    inicio_semana_actual = hoy - timedelta(days=dias_desde_miercoles)
 
     # =========================================================
     # PRIMERA SEMANA CONSIDERADA
     # =========================================================
-
-    dias_desde_miercoles = (
-        primera_fecha.weekday() - 2
-    ) % 7
-
-
-    fecha_semana = (
-        primera_fecha - timedelta(
-            days=dias_desde_miercoles
-        )
-    )
-
-
+    dias_desde_miercoles = (primera_fecha.weekday() - 2) % 7
+    fecha_semana = primera_fecha - timedelta(days=dias_desde_miercoles)
     semanas = []
-
 
     # =========================================================
     # RECORRER SEMANAS
     # =========================================================
-
     while fecha_semana <= inicio_semana_actual:
+        fin_semana = fecha_semana + timedelta(days=6)
+        domingo = fecha_semana + timedelta(days=4)
 
-        fin_semana = (
-            fecha_semana + timedelta(
-                days=6
-            )
-        )
-
-
-        domingo = (
-            fecha_semana + timedelta(
-                days=4
-            )
-        )
-
-
-        tiene_movimientos = (
-            DetalleSalidaPTerminado.objects
-            .filter(
-                salida_p_terminado__fecha_salida__date__range=(
-                    fecha_semana,
-                    fin_semana
-                ),
-                cantidad__gt=0
-            )
-            .exclude(
-                salida_p_terminado__fecha_salida__date=domingo
-            )
-            .exists()
-        )
-
+        tiene_movimientos = DetalleSalidaPTerminado.objects.filter(
+            salida_p_terminado__fecha_salida__date__range=(fecha_semana, fin_semana),
+            cantidad__gt=0
+        ).exclude(
+            salida_p_terminado__fecha_salida__date=domingo
+        ).exists()
 
         if tiene_movimientos:
-
             semanas.append({
-
-                'inicio': str(
-                    fecha_semana
-                ),
-
-                'fin': str(
-                    fin_semana
-                ),
-
+                'inicio': str(fecha_semana),
+                'fin': str(fin_semana),
                 'anio': fecha_semana.year,
-
             })
 
-
-        fecha_semana += timedelta(
-            days=7
-        )
-
+        fecha_semana += timedelta(days=7)
 
     # Más reciente primero
-
     semanas.reverse()
 
-
-    return JsonResponse({
-
-        'semanas': semanas
-
-    })
+    return JsonResponse({'semanas': semanas})
 
 
 @login_required
 @requiere_roles("Producto Terminado","Recursos Humanos")
 def reporte_salidas_semanales_pt_html(request):
-    return render(
-        request,
-        'ProductoTerminado/salidas/reporte_salidas_semanales.html'
-    )
+    """
+    Muestra la página del reporte semanal de salidas de producto terminado.
 
+    Renderiza el template correspondiente al reporte de salidas
+    semanales, donde se presenta la interfaz para consultar
+    la información de los movimientos de producto terminado.
 
-@login_required
-@requiere_roles("Producto Terminado","Recursos Humanos")
-def reporte_salidas_semanales_pt_html(request):
+    Args:
+        request (HttpRequest): Solicitud HTTP para acceder
+            a la página del reporte semanal.
+
+    Returns:
+        HttpResponse: Renderiza el template
+            'ProductoTerminado/salidas/reporte_salidas_semanales.html'.
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado
+          o Recursos Humanos.
+        - Esta vista únicamente renderiza el template.
+        - No realiza consultas a la base de datos directamente.
+        - No modifica las existencias ni los registros de salidas.
+    """
     return render(
         request,
         'ProductoTerminado/salidas/reporte_salidas_semanales.html'
@@ -4306,6 +3795,29 @@ def reporte_salidas_semanales_pt_html(request):
 @login_required
 @requiere_roles("Administrador", "Producto Terminado", "Recursos Humanos")
 def reporte_diario_pt_html(request):
+    """
+    Muestra la página del reporte diario de producto terminado.
+
+    Renderiza el template correspondiente al reporte diario,
+    proporcionando la fecha actual como valor predeterminado
+    para la consulta de información.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para acceder
+            a la página del reporte diario.
+
+    Returns:
+        HttpResponse: Renderiza el reporte diario de producto terminado
+            con la fecha actual en el contexto 'fecha_actual'.
+
+    Notes:
+        - Requiere autenticación y el rol Administrador,
+          Producto Terminado o Recursos Humanos.
+        - Obtiene la fecha actual mediante timezone.localdate().
+        - La fecha se proporciona en formato ISO (YYYY-MM-DD).
+        - Esta vista únicamente renderiza el template.
+        - No modifica las existencias ni los registros de inventario.
+    """
     return render(request, "ProductoTerminado/reportes/reporte_diario_pt.html", {
         "fecha_actual": timezone.localdate().isoformat()
     })
@@ -4361,6 +3873,44 @@ ESPECIALES_REPORTE_DIARIO_PT = {
 @login_required
 @requiere_roles("Producto Terminado", "Recursos Humanos")
 def reporte_diario_pt_datos(request):
+    """
+    Genera los datos del reporte diario de producto terminado en formato JSON.
+
+    Consulta las entradas o salidas registradas en una fecha específica,
+    permitiendo filtrar las salidas por destino y separar los productos
+    normales de los catálogos especiales.
+
+    Agrupa las cantidades por producto y presentación, consulta el stock
+    actual de las variaciones y calcula los totales correspondientes.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP con los parámetros
+            opcionales 'fecha', 'movimiento', 'destino',
+            'tipo_producto' y 'especial'.
+
+    Returns:
+        JsonResponse: Devuelve los productos, cantidades por presentación,
+            existencias actuales, variaciones existentes y totales.
+        JsonResponse: Devuelve un error HTTP 400 cuando alguno de los
+            parámetros obligatorios de validación es incorrecto.
+
+    Ejemplo GET:
+        ?fecha=2026-11-14&movimiento=salidas&destino=general&tipo_producto=normal
+
+    Notes:
+        - Requiere autenticación y el rol Producto Terminado
+          o Recursos Humanos.
+        - Permite consultar entradas y salidas de producto terminado.
+        - El filtro de destino únicamente se aplica a las salidas.
+        - Los productos especiales se identifican mediante
+          ESPECIALES_REPORTE_DIARIO_PT.
+        - Utiliza los órdenes personalizados de productos
+          y presentaciones del reporte diario.
+        - Solo incluye productos con movimientos registrados
+          y presentaciones permitidas para el catálogo.
+        - Consulta el stock actual sin modificarlo.
+        - Las cantidades y existencias se devuelven como float.
+    """
     fecha_texto = request.GET.get("fecha", timezone.localdate().isoformat())
     movimiento = request.GET.get("movimiento", "salidas")
     destino = request.GET.get("destino", "general")
@@ -4402,11 +3952,8 @@ def reporte_diario_pt_datos(request):
         detalles = DetalleSalidaPTerminado.objects.filter(
             salida_p_terminado__fecha_salida__date=fecha
         )
-
         if destino != "general":
-            detalles = detalles.filter(
-                salida_p_terminado__destino=destino
-            )
+            detalles = detalles.filter(salida_p_terminado__destino=destino)
 
     # Separación entre productos normales y especiales.
     if tipo_producto == "especial":
@@ -4415,23 +3962,17 @@ def reporte_diario_pt_datos(request):
         )
     else:
         filtro_especiales = Q()
-
         for codigo in ESPECIALES_REPORTE_DIARIO_PT:
             filtro_especiales |= Q(
                 producto_variacion__producto__nombre__startswith=f"{codigo} "
             )
-
         detalles = detalles.exclude(filtro_especiales)
 
-    movimientos = (
-        detalles.values(
-            "producto_variacion__producto_id",
-            "producto_variacion__producto__nombre",
-            "producto_variacion__presentacion__nombre"
-        )
-        .annotate(total=Sum("cantidad"))
-        .order_by()
-    )
+    movimientos = detalles.values(
+        "producto_variacion__producto_id",
+        "producto_variacion__producto__nombre",
+        "producto_variacion__presentacion__nombre"
+    ).annotate(total=Sum("cantidad")).order_by()
 
     mapa_productos = {}
     cero = Decimal("0.00")
@@ -4474,18 +4015,13 @@ def reporte_diario_pt_datos(request):
             nombre
         )
 
-    productos_ordenados = sorted(
-        mapa_productos.values(),
-        key=clave_orden_producto
-    )
+    productos_ordenados = sorted(mapa_productos.values(), key=clave_orden_producto)
 
     stocks = {
         (variacion.producto_id, variacion.presentacion.nombre): variacion.stock
         for variacion in ProductoVariacion.objects.select_related(
             "presentacion"
-        ).filter(
-            producto_id__in=mapa_productos.keys()
-        )
+        ).filter(producto_id__in=mapa_productos.keys())
     }
 
     totales_presentaciones = {p: cero for p in presentaciones}
@@ -4493,10 +4029,7 @@ def reporte_diario_pt_datos(request):
     filas = []
 
     for producto in productos_ordenados:
-        cantidades = [
-            float(producto["cantidades"][p])
-            for p in presentaciones
-        ]
+        cantidades = [float(producto["cantidades"][p]) for p in presentaciones]
 
         for presentacion in presentaciones:
             totales_presentaciones[presentacion] += producto["cantidades"][presentacion]
@@ -4528,16 +4061,36 @@ def reporte_diario_pt_datos(request):
         "presentaciones": presentaciones,
         "productos": filas,
         "totales_presentaciones": [
-            float(totales_presentaciones[p])
-            for p in presentaciones
+            float(totales_presentaciones[p]) for p in presentaciones
         ],
         "total_general": float(total_general)
     })
 
 
-import re
-
 def identificar_ruta_salida(salida):
+    """
+    Identifica el número de ruta asociado a una salida de producto terminado.
+
+    Para las salidas con destino 'opcion1', reconoce únicamente la ruta 8.
+    Para las salidas con destino 'opcion4', busca referencias a rutas
+    dentro de la nota mediante expresiones regulares.
+
+    Args:
+        salida (SalidaPTerminado): Registro de salida que contiene
+            el destino, la ruta asignada y la nota.
+
+    Returns:
+        int | None: Número de ruta identificado, entre 1 y 11,
+            o None cuando no es posible determinar una ruta única.
+
+    Notes:
+        - Para 'opcion1', únicamente devuelve 8 si ruta_id es 8.
+        - Para 'opcion4', analiza el contenido de la nota.
+        - Reconoce formatos como 'Ruta 3', 'ruta 03' y 'RUTA 11'.
+        - Ignora diferencias entre mayúsculas y minúsculas.
+        - Si encuentra varias rutas distintas, devuelve None.
+        - No modifica los datos de la salida.
+    """
     if salida.destino == "opcion1":
         return 8 if salida.ruta_id == 8 else None
 
@@ -4554,6 +4107,33 @@ def identificar_ruta_salida(salida):
     return None
 
 def identificar_ruta_reporte(salida):
+    """
+    Identifica la ruta correspondiente a una salida para su clasificación
+    dentro del reporte de rutas de producto terminado.
+
+    Reconoce directamente la ruta 8 cuando el destino es 'opcion1'.
+    Para las salidas con destino 'opcion4', analiza la nota y aplica
+    validaciones adicionales para evitar asignaciones ambiguas.
+
+    Args:
+        salida (SalidaPTerminado): Registro de salida que contiene
+            el destino, la ruta y las observaciones.
+
+    Returns:
+        int | None: Número de ruta identificado o None cuando
+            la salida no cumple las condiciones de clasificación.
+
+    Notes:
+        - Para 'opcion1', únicamente reconoce la ruta 8.
+        - Para 'opcion4', identifica rutas mediante expresiones regulares.
+        - Rechaza notas que contienen referencias ambiguas como
+          'rutas' junto con 'son' o 'cada'.
+        - Rechaza determinadas referencias a números separados
+          por comas que podrían indicar múltiples rutas.
+        - Requiere identificar exactamente una ruta distinta.
+        - Excluye la ruta 8 cuando se identifica desde 'opcion4'.
+        - No modifica los registros de salidas.
+    """
     if salida.destino == "opcion1":
         return 8 if salida.ruta_id == 8 else None
     if salida.destino != "opcion4":
@@ -4572,15 +4152,37 @@ def identificar_ruta_reporte(salida):
 
 
 def obtener_datos_reporte_rutas(inicio, fin):
-    salidas = SalidaPTerminado.objects.filter(
-        fecha_salida__date__range=(inicio, fin),
-        destino__in=["opcion1", "opcion4"]
-    ).prefetch_related(
-        "detallesalida pterminado_set"
-    )
+    """
+    Obtiene y organiza los datos de salidas de producto terminado por ruta.
 
+    Consulta las salidas registradas dentro de un rango de fechas,
+    identifica la ruta correspondiente y agrupa las cantidades
+    de productos por presentación y categoría.
 
-def obtener_datos_reporte_rutas(inicio, fin):
+    Args:
+        inicio (date): Fecha inicial del período de consulta.
+        fin (date): Fecha final del período de consulta.
+
+    Returns:
+        tuple: Contiene dos elementos:
+            - resultado (dict): Información agrupada por las rutas 1 a 11,
+              incluyendo productos normales, especiales, cantidades
+              por presentación y totales correspondientes.
+            - sin_identificar (list): Identificadores de las salidas
+              con destino 'opcion4' cuya ruta no pudo determinarse.
+
+    Notes:
+        - El rango de fechas incluye ambos extremos.
+        - Solo consulta salidas con destino 'opcion1' u 'opcion4'.
+        - Identifica las rutas mediante identificar_ruta_reporte().
+        - Agrupa las cantidades utilizando Sum().
+        - Organiza los productos normales y especiales por separado.
+        - Respeta el orden configurado de productos y presentaciones.
+        - Calcula los totales por producto, presentación y grupo.
+        - Incluye las rutas del 1 al 11, aunque no tengan movimientos.
+        - Las salidas sin ruta identificada no se incluyen en los totales.
+        - No modifica las existencias ni los registros de salidas.
+    """
     salidas = SalidaPTerminado.objects.filter(
         fecha_salida__date__range=(inicio, fin),
         destino__in=["opcion1", "opcion4"]
@@ -4656,6 +4258,33 @@ def obtener_datos_reporte_rutas(inicio, fin):
 @login_required
 @requiere_roles("Administrador", "Producto Terminado", "Recursos Humanos")
 def reporte_semanal_rutas_html(request):
+    """
+    Muestra la página del reporte semanal de salidas por ruta.
+
+    Renderiza el template correspondiente al reporte de rutas
+    de producto terminado, proporcionando un rango de fechas
+    predeterminado para consultar y generar el reporte.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para acceder
+            a la página del reporte semanal por rutas.
+
+    Returns:
+        HttpResponse: Renderiza el template del reporte semanal
+            con las fechas inicial y final en el contexto.
+
+    Notes:
+        - Requiere autenticación y el rol Administrador,
+          Producto Terminado o Recursos Humanos.
+        - Utiliza timezone.localdate() para obtener la fecha actual.
+        - Establece como fecha inicial seis días antes de la actual.
+        - Establece como fecha final la fecha actual.
+        - Proporciona las fechas en formato ISO (YYYY-MM-DD).
+        - El rango predeterminado comprende siete días naturales,
+          sin ajustarse necesariamente a la semana operativa.
+        - Esta vista únicamente renderiza el template.
+        - No modifica las existencias ni los registros de salidas.
+    """
     hoy = timezone.localdate()
     return render(request, "ProductoTerminado/reportes/reporte_semanal_rutas.html", {
         "fecha_inicio": (hoy - timedelta(days=6)).isoformat(),
@@ -4666,6 +4295,42 @@ def reporte_semanal_rutas_html(request):
 @login_required
 @requiere_roles("Administrador", "Producto Terminado", "Recursos Humanos")
 def reporte_semanal_rutas_pdf(request):
+    """
+    Genera y descarga el reporte de salidas de producto terminado por ruta en PDF.
+
+    Consulta las salidas registradas dentro de un rango de fechas,
+    organiza los productos por ruta, categoría y presentación,
+    y genera un documento PDF con las cantidades y totales correspondientes.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP que contiene los parámetros
+            GET 'inicio' y 'fin', con formato YYYY-MM-DD.
+
+    Returns:
+        HttpResponse: Archivo PDF descargable con el reporte de salidas
+            correspondiente al período seleccionado.
+        HttpResponseBadRequest: Respuesta HTTP 400 cuando las fechas
+            son inválidas o la fecha inicial es posterior a la final.
+
+    Ejemplo GET:
+        ?inicio=2026-11-04&fin=2026-11-10
+
+    Notes:
+        - Requiere autenticación y el rol Administrador,
+          Producto Terminado o Recursos Humanos.
+        - Obtiene los datos mediante obtener_datos_reporte_rutas().
+        - Genera el documento en formato A3 vertical.
+        - Incluye las rutas del 1 al 11, cada una en una nueva página.
+        - Separa los productos normales y especiales según su configuración.
+        - Muestra las cantidades por presentación y los totales por grupo.
+        - Indica cuando una ruta no tiene salidas registradas.
+        - Agrega una sección para las salidas de Otros cuya ruta
+          no pudo identificarse, sin incluirlas en los totales.
+        - Utiliza ReportLab para construir el documento en memoria.
+        - El archivo se descarga con el nombre
+          'salidas_rutas_<inicio>_<fin>.pdf'.
+        - No modifica las existencias ni los registros de salidas.
+    """
     try:
         inicio = datetime.strptime(request.GET["inicio"], "%Y-%m-%d").date()
         fin = datetime.strptime(request.GET["fin"], "%Y-%m-%d").date()
@@ -4749,20 +4414,34 @@ def reporte_semanal_rutas_pdf(request):
     return respuesta
 
 
-
-
-
-
-
 # ''''''''''''''''''''''''''''''''''''''''''''PARA EL DASHBOARD Graficas
-
-from datetime import timedelta,datetime
-from django.utils.timezone import now
-from django.db.models.functions import TruncDate
-from django.http import JsonResponse
 
 
 def entradas_salidas_por_dia_terminado(request):
+    """
+    Obtiene las cantidades diarias de entradas y salidas de producto terminado.
+
+    Consulta los movimientos registrados durante los últimos siete días,
+    incluyendo la fecha actual, y agrupa las cantidades por día para
+    representar su comportamiento en una gráfica.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para consultar
+            los movimientos diarios de producto terminado.
+
+    Returns:
+        JsonResponse: Devuelve las fechas, cantidades de entradas
+            y cantidades de salidas correspondientes a cada día.
+
+    Notes:
+        - Consulta un período de siete días naturales, incluyendo hoy.
+        - Agrupa los movimientos por fecha mediante TruncDate().
+        - Calcula las cantidades totales utilizando Sum().
+        - Las fechas se presentan en formato DD/MM.
+        - Los días sin movimientos se representan con cero.
+        - Convierte las cantidades a float para su representación.
+        - No modifica las existencias ni los registros de inventario.
+    """
     hoy = now().date()
     hace_7_dias = hoy - timedelta(days=6)
     dias = [hace_7_dias + timedelta(days=i) for i in range(7)]
@@ -4802,6 +4481,31 @@ def entradas_salidas_por_dia_terminado(request):
 
 
 def top_productos_mas_utilizados_terminado(request):
+    """
+    Obtiene los cinco productos terminados con mayor cantidad de salidas.
+
+    Consulta las salidas registradas dentro del período establecido,
+    agrupa las cantidades por producto y presentación, y selecciona
+    las cinco variaciones con mayor movimiento.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para consultar
+            los productos con mayor cantidad de salidas.
+
+    Returns:
+        JsonResponse: Devuelve los nombres de los productos con sus
+            presentaciones y las cantidades totales correspondientes.
+
+    Notes:
+        - Consulta desde siete días antes de hoy hasta la fecha actual.
+        - El rango incluye ambos extremos.
+        - Agrupa los movimientos por producto y presentación.
+        - Calcula las cantidades acumuladas mediante Sum().
+        - Ordena los resultados de mayor a menor cantidad de salidas.
+        - Limita los resultados a cinco variaciones de producto.
+        - Convierte las cantidades a float.
+        - No modifica las existencias ni los registros de salidas.
+    """
     hoy = now().date()
     hace_7_dias = hoy - timedelta(days=7)
 
@@ -4835,6 +4539,34 @@ def top_productos_mas_utilizados_terminado(request):
     })
 
 def indicadores_de_produccion(request):
+    """
+    Obtiene los indicadores actuales de inventario y pedidos de producción.
+
+    Consulta las variaciones de productos terminados activos para
+    identificar existencias por debajo del mínimo y productos sin stock.
+    También contabiliza los pedidos de producción pendientes y
+    en proceso registrados durante la fecha actual.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para consultar
+            los indicadores de producción.
+
+    Returns:
+        JsonResponse: Devuelve los siguientes indicadores:
+            - productos_bajo_min: Variaciones activas con stock positivo
+              inferior al mínimo establecido.
+            - productos_sin_stock: Variaciones activas con stock igual a cero.
+            - pedidos_pendientes: Pedidos de producción pendientes de hoy.
+            - pedidos_en_produccion: Pedidos en producción de hoy.
+
+    Notes:
+        - Solo considera variaciones de productos activos.
+        - Compara las existencias con stock_min mediante F().
+        - Los productos bajo mínimo deben tener stock mayor que cero.
+        - Los pedidos se filtran por estado y fecha actual.
+        - Utiliza count() para calcular los indicadores.
+        - No modifica inventarios ni estados de pedidos.
+    """
     hoy = now().date()
     variaciones_activas = ProductoVariacion.objects.filter(producto__estado=True)
 
@@ -4862,25 +4594,46 @@ def indicadores_de_produccion(request):
 
 
 
+
 def api_indicadores_pt(request):
-    total_productos = ProductoVariacion.objects.filter(producto__estado=True).count()
-    productos_bajo_min = ProductoVariacion.objects.filter(
-        producto__estado=True,
-        stock__lte=F('stock_min'),
-        stock__gt=0
-    ).count()
-    productos_sin_stock = ProductoVariacion.objects.filter(
-        producto__estado=True,
-        stock__lte=0
-    ).count()
+    """
+    Obtiene los indicadores generales del inventario de producto terminado.
+
+    Calcula la cantidad de variaciones activas, productos bajo mínimo,
+    productos sin stock, pedidos pendientes y el valor monetario total
+    del inventario disponible.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para consultar los indicadores.
+
+    Returns:
+        JsonResponse: Indicadores generales y valor total del inventario.
+
+    Notes:
+        - Solo considera variaciones pertenecientes a productos activos.
+        - El valor total se calcula multiplicando stock por precio.
+        - No modifica inventarios ni registros de pedidos.
+    """
+    variaciones = ProductoVariacion.objects.filter(producto__estado=True)
+    total_productos = variaciones.count()
+    productos_bajo_min = variaciones.filter(stock__lte=F('stock_min'), stock__gt=0).count()
+    productos_sin_stock = variaciones.filter(stock__lte=0).count()
     pedidos_pendientes = PedidoReabastecimiento.objects.filter(estado=True).count()
-    data = {
-        "total_productos": total_productos,
-        "productos_bajo_min": productos_bajo_min,
-        "productos_sin_stock": productos_sin_stock,
-        "pedidos_pendientes": pedidos_pendientes
-    }
 
-    return JsonResponse(data)
+    valor_total_stock = variaciones.aggregate(
+        total=Sum(
+            ExpressionWrapper(
+                F('stock') * F('precio'),
+                output_field=DecimalField(max_digits=18, decimal_places=2)
+            )
+        )
+    )['total'] or Decimal('0.00')
 
+    return JsonResponse({
+        'total_productos': total_productos,
+        'productos_bajo_min': productos_bajo_min,
+        'productos_sin_stock': productos_sin_stock,
+        'pedidos_pendientes': pedidos_pendientes,
+        'valor_total_stock': float(valor_total_stock)
+    })
 

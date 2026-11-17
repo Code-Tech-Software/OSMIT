@@ -3599,6 +3599,20 @@ def activar_dispositivo(request, dispositivo_id):
 @login_required
 @solo_administrador
 def desactivar_dispositivo(request, dispositivo_id):
+    """
+    Desactiva un dispositivo resgistrado en el sistema.
+
+    Busca el dispositivo mediante su identificador y establece su estado 
+    como inactivo, impidiendo que pueda autentificarse mediante la API
+    de activarlo
+
+    Args:
+        request (HttpResquest): Solicitud HTTP del administrador.
+        dispositivo_id (int):Identificador del dispositivo.
+    Returns:
+        HttpResponseRedirect: Redirige al listado de dispositivos
+            despues de actualizar el estado.
+    """
     dispositivo = get_object_or_404(Dispositivo, id=dispositivo_id)
     dispositivo.activo = False
     dispositivo.save(update_fields=["activo"])
@@ -3609,6 +3623,22 @@ def desactivar_dispositivo(request, dispositivo_id):
 @login_required
 @solo_administrador
 def eliminar_dispositivo(request, dispositivo_id):
+    """
+    Permite elimiar un dispositivo resgistrado en el sistema.
+
+    Recupera el dispositivo meidante su identificador y presenta una
+    pagina de confirmacion. Cuando recibe uns solicitud POST, elimina
+    el registro de la base de datos y r4edirige al listado general.
+    Args:
+        request(HttpRequest): Solicitud HTTP para consultar o confirmar
+            la eliminacion.
+        dispositivo_id (int):Identificador del dispositivo.
+    
+    Returns:
+        HttpResponse: Renderiza la apgina de confirmacion mediante GET.
+        Si se confirma la eliminacion mediante POST, devuelve una
+        redireccion al listado de dispositivos. 
+    """
     dispositivo = get_object_or_404(Dispositivo, id=dispositivo_id)
 
     if request.method == "POST":
@@ -3626,6 +3656,66 @@ def eliminar_dispositivo(request, dispositivo_id):
 
 @api_view(['POST'])
 def activar_dispositivo_api(request):
+    """
+    Autentica un dispositivo mediante su8 codigo y credencial.
+
+    Valida los datos recibidos, verifica que el dispositivo exista
+    y se encuentre activo, y compara la credencial proporcionada
+    con el hash almacenado mediante check_password.
+
+    Si la autenticacion es coreecta, actualiza la fecha y hora de la 
+    ultima conexion del dispositivo.
+
+    Args:request (Request): Solicitud POST con el código y la credencial
+            del dispositivo.
+
+    Returns:
+        Response: Resultado de la autenticación:
+            - HTTP 200: Autenticación exitosa.
+            - HTTP 400: Datos inválidos.
+            - HTTP 401: Credencial incorrecta.
+            - HTTP 403: Dispositivo inactivo.
+            - HTTP 404: Dispositivo no encontrado.
+
+    Ejemplo de solicitud:
+        {
+            "codigo": "DISP001",
+            "credencial": "credencial_generada_del_dispositivo"
+        }
+
+    Ejemplo de respuesta exitosa (HTTP 200):
+        {
+            "success": true,
+            "message": "Dispositivo activado correctamente"
+        }
+
+    Ejemplo de respuesta con datos inválidos (HTTP 400):
+        {
+            "succes": false,
+            "message": "Datos invalidos",
+            "errors": {
+                "codigo": ["Este campo es requerido."]
+            }
+        }
+
+    Ejemplo de respuesta con credencial incorrecta (HTTP 401):
+        {
+            "success": false,
+            "message": "Credencial incorrecta"
+        }
+
+    Ejemplo de respuesta con dispositivo inactivo (HTTP 403):
+        {
+            "success": false,
+            "message": "El dispositivo se encuentra inactivo."
+        }
+
+    Ejemplo de respuesta con dispositivo inexistente (HTTP 404):
+        {
+            "success": false,
+            "message": "Dispositivo no encontrado"
+        }
+    """
     serializer=DispositivoActivacionSerializer(data=request.data)
 
     if not serializer.is_valid():
@@ -3681,11 +3771,45 @@ def activar_dispositivo_api(request):
         status=status.HTTP_200_OK
     )
 
+##CORTE 
 
 
 @login_required
 @requiere_roles("Producto Terminado")
 def realizar_corte_minibodega(request, pk):
+    """
+    Registra un corte de inventario  para una minibodega.
+
+    Obtienen los productos de la minibodega con sus existencias actuales
+    y los presenta en el orden establecido para realizar el conteo fisico.
+
+    Al recibir una solictud POST, crea el corte de inventario y registra
+    el stock teorico, stock real y diferencia de cada producto.
+    Si se detecta alguna diferencia, establece el estado del corte
+    como pendiente; de lo contrario, permanece como correcto.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP con los datos del corte,
+            incluyendo las observaciones y existencias reales.
+        pk (int): Identificador de la minibodega que se revisará.
+
+    Returns:
+        HttpResponse: Renderiza el formulario del corte mediante GET.
+            Después de registrar el corte, redirige al listado de
+            minibodegas y muestra un mensaje de confirmación.
+
+    Ejemplo de datos POST:
+        observaciones: "Se realizó el conteo físico de productos."
+        stock_real_15: "20"
+        stock_real_16: "12"
+        stock_real_17: "8"
+
+    Notes:
+        - Solo pueden acceder usuarios autenticados con el rol
+          Producto Terminado.
+        - La diferencia se calcula como stock real menos stock teórico.
+        - El corte no modifica directamente las existencias de la minibodega.
+    """
     minibodega = get_object_or_404(MiniBodega, pk=pk)
 
     detalles = ordenar_corte_minibodega(
@@ -3831,6 +3955,34 @@ def detalle_corte_minibodegas(request, corte_id):
 @login_required
 @requiere_roles("Producto Terminado")
 def ajustar_inventario_minibodega(request, corte_id):
+    """
+    Aplica los ajustes de inventario registrados en un corte de minibodega.
+
+    Obtiene el corte de inventario y sus detalles, ordenando los productos
+    según la configuración establecida. Permite consultar las diferencias
+    entre el stock teórico y el stock real de cada producto.
+
+    Al recibir una solicitud POST, actualiza las existencias de los
+    productos que presentan diferencias, asignándoles el stock real
+    registrado durante el corte. Finalmente, cambia el estado del
+    corte a 'ajustado'.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para consultar o confirmar
+            los ajustes del inventario.
+        corte_id (int): Identificador del corte de inventario.
+
+    Returns:
+        HttpResponse: Renderiza la página de ajustes mediante GET.
+            Después de aplicar los cambios mediante POST, redirige
+            al listado de cortes y muestra un mensaje de confirmación.
+
+    Notes:
+        - Solo pueden acceder usuarios autenticados con el rol
+          Producto Terminado.
+        - Únicamente se actualizan los productos con diferencias.
+        - Los productos sin diferencias conservan sus existencias.
+    """
     corte = get_object_or_404(CorteInventarioMiniBodega, id=corte_id)
 
     detalles = ordenar_corte_minibodega(
@@ -3917,6 +4069,96 @@ def ordenar_corte_minibodega(registros, es_detalle_corte=False):
 
 @login_required
 def dashboard_repartidor_api(request):
+    """
+    Genera el resumen de operaciones e inventario del repartidor autenticado.
+
+    Obtiene la ruta activa, vehículo y minibodega asignados al repartidor,
+    incluyendo las existencias iniciales y actuales de sus productos.
+
+    Consulta las ventas, abonos, devoluciones y rotaciones del día actual,
+    calculando sus cantidades, importes y movimientos de efectivo.
+    Determina el efectivo esperado sumando las ventas de contado, abonos
+    y balances económicos de devoluciones y rotaciones.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP del repartidor autenticado.
+
+    Returns:
+        JsonResponse: Información del repartidor, ruta, vehículo,
+            minibodega, inventario y resumen económico de la jornada.
+            Si no existe una ruta activa, devuelve success=False
+            con el mensaje correspondiente.
+
+    Ejemplo de respuesta exitosa:
+        {
+            "success": true,
+            "repartidor": {
+                "nombre": "Juan Pérez"
+            },
+            "ruta": {
+                "id": 3,
+                "nombre": "Ruta Centro"
+            },
+            "vehiculo": {
+                "marca": "Nissan",
+                "placa": "ABC-123"
+            },
+            "minibodega": {
+                "id": 5,
+                "estado": true
+            },
+            "inventario": [
+                {
+                    "producto": "Pistache",
+                    "presentacion": "Chico",
+                    "cantidad_inicial": 50,
+                    "cantidad_actual": 35
+                }
+            ],
+            "jornada": {
+                "fecha": "2026-11-14",
+                "ventas": {
+                    "cantidad": 10,
+                    "dinero": 1500.00,
+                    "contado": 1000.00,
+                    "credito": 500.00
+                },
+                "abonos": {
+                    "cantidad": 3,
+                    "dinero": 200.00
+                },
+                "devoluciones": {
+                    "cantidad": 2,
+                    "dinero": 150.00,
+                    "balance": -20.00,
+                    "recibido": 0.00,
+                    "entregado": 20.00
+                },
+                "rotaciones": {
+                    "cantidad": 1,
+                    "dinero": 100.00,
+                    "balance": 10.00,
+                    "recibido": 10.00,
+                    "entregado": 0.00
+                },
+                "total_recibido": 1200.00,
+                "efectivo_esperado": 1190.00
+            }
+        }
+
+    Ejemplo de respuesta sin ruta asignada:
+        {
+            "success": false,
+            "mensaje": "No tienes una ruta asignada."
+        }
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - Los cálculos corresponden a la fecha local actual.
+        - Las ventas a crédito no se incluyen en el efectivo esperado.
+        - Los importes monetarios se convierten a float para la respuesta JSON.
+        - Si no existe una minibodega asignada, el inventario se devuelve vacío.
+    """
     repartidor = request.user
     cero = Decimal('0.00')
 
@@ -4067,7 +4309,19 @@ def dashboard_repartidor_api(request):
 @login_required
 @solo_administrador
 def admin_minibodega_list(request):
+    """
+    Muestra el listado administrativo de minibodegas registradas.
 
+    Obtiene todas las minibodegas junto con sus rutas, usuarios y vehículos
+    asociados, utilizando select_related para optimizar las consultas.
+    Ordena los registros por fecha e identificador de forma descendente.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP del administrador.
+
+    Returns:
+        HttpResponse: Renderiza la plantilla con el listado de minibodegas.
+    """
     minibodegas = MiniBodega.objects.select_related(
         'ruta',
         'usuario',
@@ -4088,6 +4342,69 @@ def admin_minibodega_list(request):
 @login_required
 @solo_administrador
 def admin_minibodega_edit(request, pk):
+    """
+    Permite administrar la información y el inventario de una minibodega.
+
+    Recupera la minibodega seleccionada y permite modificar sus datos
+    generales, incluyendo ruta, usuario, vehículo y estado.
+
+    Procesa diferentes acciones mediante solicitudes POST:
+        - guardar: Actualiza la información general de la minibodega.
+        - modificar_cantidades: Actualiza las existencias iniciales y
+          actuales de varios productos en una sola operación.
+        - modificar_cantidad: Modifica las existencias de un producto.
+        - agregar_producto: Incorpora una nueva variación al inventario.
+        - quitar_producto: Elimina un producto del inventario.
+
+    Valida las cantidades ingresadas, impidiendo valores negativos y
+    evitando agregar variaciones duplicadas. Las modificaciones se
+    ejecutan dentro de una transacción atómica.
+
+    Para las solicitudes GET, obtiene los detalles del inventario,
+    catálogos de rutas, usuarios y vehículos, además de los productos
+    y presentaciones disponibles. Aplica el orden personalizado
+    establecido para productos y presentaciones.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP con la acción administrativa
+            y los datos correspondientes.
+        pk (int): Identificador de la minibodega que se administrará.
+
+    Returns:
+        HttpResponse: Renderiza la página de administración mediante GET.
+            Cuando una operación se completa correctamente, redirige
+            nuevamente a la edición de la minibodega.
+
+        JsonResponse: Devuelve HTTP 400 cuando determinadas validaciones
+            fallan o se produce un error no controlado específicamente.
+
+    Ejemplo de datos POST para modificar varias cantidades:
+        accion: "modificar_cantidades"
+        cantidad_inicial_15: "50"
+        cantidad_actual_15: "35"
+        cantidad_inicial_16: "30"
+        cantidad_actual_16: "20"
+
+    Ejemplo de datos POST para agregar un producto:
+        accion: "agregar_producto"
+        producto: "5"
+        variacion: "12"
+        cantidad: "25"
+
+    Ejemplo de respuesta de error (HTTP 400):
+        {
+            "success": false,
+            "message": "El producto ya existe en esta Mini Bodega."
+        }
+
+    Notes:
+        - Solo los administradores autenticados pueden acceder.
+        - Las cantidades deben ser valores numéricos no negativos.
+        - La modificación masiva utiliza select_for_update y bulk_update.
+        - Los productos agregados reciben la misma cantidad inicial y actual.
+        - Los errores de tipo ValueError se comunican mediante mensajes
+          y redirección a la página de edición.
+    """
     minibodega = get_object_or_404(
         MiniBodega.objects.select_related('ruta', 'usuario', 'vehiculo'),
         pk=pk

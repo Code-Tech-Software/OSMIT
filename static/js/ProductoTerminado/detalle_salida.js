@@ -5,6 +5,45 @@ $(document).ready(function () {
 
     const obtenerElemento = id => document.getElementById(id);
 
+
+    // =========================================================
+    // AGREGAR PRODUCTO - SELECTORES DEPENDIENTES
+    // =========================================================
+    const productoAgregar = obtenerElemento('productoAgregarSelect');
+    const variacionAgregar = obtenerElemento('variacionAgregarSelect');
+    const catalogoAgregar = obtenerElemento('catalogoVariacionesSalida');
+
+    if (productoAgregar && variacionAgregar && catalogoAgregar) {
+        const variaciones = Array.from(catalogoAgregar.options).map(opcion => ({
+            id: opcion.value,
+            productoId: opcion.dataset.productoId,
+            producto: opcion.dataset.producto,
+            presentacion: opcion.dataset.presentacion
+        }));
+
+        const productos = new Map();
+        variaciones.forEach(v => productos.set(v.productoId, v.producto));
+
+        productos.forEach((nombre, id) => {
+            productoAgregar.add(new Option(nombre, id));
+        });
+
+        productoAgregar.addEventListener('change', function() {
+            variacionAgregar.innerHTML = '<option value="">Seleccionar presentación...</option>';
+            variacionAgregar.disabled = !this.value;
+
+            if (!this.value) {
+                variacionAgregar.innerHTML = '<option value="">Primero selecciona un producto</option>';
+                return;
+            }
+
+            variaciones.filter(v => v.productoId === this.value).forEach(v => {
+                variacionAgregar.add(new Option(v.presentacion, v.id));
+            });
+        });
+    }
+
+
     // =========================================================
     // DATATABLES - PRODUCTOS
     // =========================================================

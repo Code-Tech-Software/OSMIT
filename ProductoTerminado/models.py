@@ -211,6 +211,7 @@ class CorreccionPTerminado(models.Model):
         ("producto", "Producto incorrecto"),
         ("cantidad", "Cantidad incorrecta"),
         ("eliminar", "Eliminar producto"),
+        ("agregar", "Agregar producto"),
     )
     entrada = models.ForeignKey(EntradaPTerminado,on_delete=models.CASCADE,null=True,blank=True,related_name="correcciones")
     salida = models.ForeignKey(SalidaPTerminado,on_delete=models.CASCADE,null=True,blank=True,related_name="correcciones")

@@ -37,8 +37,28 @@ from datetime import date, timedelta
 @requiere_roles("Producto a Granel")
 def agregar_producto_granel(request):
     """
-    Registra un producto a granel y, si tiene stock inicial,
-    genera su primer lote y la entrada correspondiente.
+    Registra un nuevo producto a granel y su inventario inicial.
+    Procesa el formulario de creacion de productoy, cuando se
+    proporciona un stock inicial mayor a cero, genera automaticamnete
+    su primer lote y el registro de entrada correspondiente.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que continue
+        los datos del producto y los archivos asociados.
+    Returns:
+        HttpResponse: Renderiza el formulario de creación del producto.
+        HttpResponseRedirect: Redirige al listado de productos a granel
+            cuando el registro se completa correctamente.
+
+    Notes:
+        - Requiere autenticación y el rol Producto a Granel.
+        - Permite registrar productos con stock inicial igual a cero.
+        - Si el stock es mayor que cero, crea una entrada y su primer lote.
+        - Calcula la caducidad utilizando el tiempo definido en el producto.
+        - Obtiene el número de lote mediante obtener_siguiente_numero_lote().
+        - Registra la cantidad inicial en el lote y su detalle de entrada.
+        - Utiliza una transacción atómica para guardar los registros.
+        - Muestra un mensaje de éxito al completar el registro.
     """
     if request.method == "POST":
         form = ProductoGranelForm(request.POST, request.FILES)
@@ -78,6 +98,44 @@ def agregar_producto_granel(request):
 @login_required
 @requiere_roles("Producto a Granel")
 def registrar_entrada(request):
+    """
+    Registra entradas de inventario de productos a granel mediante lotes.
+
+    Obtiene los productos activos y procesa las cantidades ingresadas
+    para cada uno. Permite establecer manualmente una fecha de caducidad
+    o calcularla automáticamente utilizando el tiempo de caducidad
+    configurado en el producto.
+
+    Cuando existen cantidades válidas, crea una entrada de inventario,
+    genera un lote independiente por producto y registra los detalles
+    correspondientes. Finalmente, incrementa las existencias generales
+    de cada producto.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que contiene
+            la nota, las cantidades y las fechas de caducidad opcionales.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de registro de entradas
+            con los productos activos y los mensajes de validación.
+        HttpResponseRedirect: Redirige al formulario de entradas
+            cuando el registro se completa correctamente.
+
+    Notes:
+        - Requiere autenticación y el rol Producto a Granel.
+        - Solo procesa productos activos con cantidades positivas y finitas.
+        - Permite registrar fechas de caducidad manuales por producto.
+        - Rechaza fechas manuales inválidas o anteriores al día actual.
+        - Si no se proporciona una fecha manual, calcula la caducidad
+          utilizando el tiempo configurado para cada producto.
+        - Genera un número de lote mediante obtener_siguiente_numero_lote().
+        - Crea un lote independiente por cada producto registrado.
+        - Incrementa el stock mediante una expresión F() de Django.
+        - Ejecuta la creación de la entrada, los lotes y la actualización
+          de existencias dentro de una transacción atómica.
+        - No registra entradas cuando todas las cantidades son inválidas
+          o menores o iguales a cero.
+    """
     productos = ProductoGranel.objects.filter(estado=True)
 
     if request.method == "POST":
@@ -148,12 +206,53 @@ def registrar_entrada(request):
 @requiere_roles("Producto a Granel")
 def registrar_salida(request):
     """
-    Vista para registrar una salida de productos.
-    Se muestran todos los productos activos y, junto a cada uno, un campo para ingresar la cantidad a retirar.
-    Se verifica que no se retire más de lo disponible.
-    Se utiliza el método FIFO para determinar de qué lote proviene cada salida y se actualizan los lotes:
-      - Si la cantidad solicitada supera el stock, se aborta la operación.
-      - Si un lote llega a 0, se marca como 'agotado' inmediatamente.
+    Registra salidas de inventario de productos a granel utilizando FIFO.
+
+    Obtiene los productos activos y permite capturar las cantidades
+    que se retirarán del inventario. Antes de registrar la salida,
+    verifica que las cantidades solicitadas no superen las existencias
+    disponibles en los lotes activos de cada producto.
+
+    Una vez validado el formulario, registra la salida y distribuye
+    las cantidades solicitadas entre los lotes activos, comenzando
+    por aquellos con la fecha de entrada más antigua (FIFO).
+
+    Durante el proceso, descuenta las cantidades utilizadas, registra
+    un detalle de salida por cada lote involucrado y marca como
+    agotados los lotes cuya cantidad llega a cero.
+
+    Finalmente, recalcula las existencias generales de cada producto
+    a partir de sus lotes activos.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que contiene
+            los datos del formulario y las cantidades a retirar
+            de cada producto.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de salidas junto con
+            los productos activos y los mensajes de validación.
+        HttpResponseRedirect: Redirige al formulario de salidas
+            cuando se registra correctamente al menos un producto.
+
+    Notes:
+        - Requiere autenticación y el rol Producto a Granel.
+        - Solo procesa cantidades mayores que cero.
+        - Calcula el stock disponible utilizando únicamente lotes
+          cuyo estado sea 'activo'.
+        - Impide registrar salidas cuando alguna cantidad solicitada
+          supera el stock disponible del producto correspondiente.
+        - Utiliza FIFO según la fecha de entrada de los lotes.
+        - Puede distribuir una misma cantidad entre varios lotes.
+        - Marca inmediatamente como 'agotado' cualquier lote
+          cuya cantidad llegue a cero.
+        - Registra los movimientos en DetalleSalidaGranel,
+          conservando la referencia al lote utilizado.
+        - Recalcula el stock general después de procesar cada producto.
+        - Si no se procesa ningún producto, elimina el registro
+          principal de salida y muestra un mensaje de error.
+        - No utiliza una transacción atómica explícita para agrupar
+          todo el proceso de salida.
     """
     productos = ProductoGranel.objects.filter(estado=True)
 
@@ -268,10 +367,50 @@ def registrar_salida(request):
 @requiere_roles("Producción")
 def registrar_pedido_produccion(request):
     """
-    Vista para registrar un PedidoProduccion.
-    Se listan los productos disponibles y se permite ingresar la cantidad solicitada para cada uno.
-    Antes de guardar, se valida que la cantidad solicitada no exceda el stock actual.
-    Al enviar, se crea un PedidoProduccion con estado 'pendiente' y se registran los detalles.
+    Registra pedidos de producción utilizando productos a granel.
+
+    Obtiene los productos activos y permite ingresar las cantidades
+    solicitadas para cada uno. Antes de registrar el pedido, verifica
+    que las cantidades sean mayores que cero y que no superen
+    las existencias disponibles de cada producto.
+
+    Una vez validado el formulario, crea un pedido de producción
+    con estado 'pendiente' y registra los detalles correspondientes
+    a los productos solicitados.
+
+    Finalmente, intenta enviar una notificación mediante Pusher
+    para informar que se ha registrado un nuevo pedido.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que contiene
+            los datos del pedido y las cantidades solicitadas
+            para cada producto.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de pedidos de producción
+            con los productos activos y los mensajes de validación.
+        HttpResponseRedirect: Redirige al formulario de pedidos
+            cuando el registro se completa correctamente.
+
+    Notes:
+        - Requiere autenticación y el rol Producción.
+        - Solo permite solicitar productos a granel activos.
+        - Procesa únicamente cantidades mayores que cero.
+        - Verifica que las cantidades no superen el stock registrado
+          en ProductoGranel.
+        - Rechaza el registro cuando existen cantidades superiores
+          al stock disponible o no se solicita ningún producto.
+        - Asigna el usuario y la fecha actual al pedido.
+        - Establece el estado inicial como 'pendiente'
+          y el campo procesado como False.
+        - Registra un DetallePedidoProduccion por cada producto solicitado.
+        - Envía una notificación al canal 'pedidos-channel'
+          mediante el evento 'nuevo-pedido' de Pusher.
+        - Si falla el envío de la notificación, registra el error
+          en consola sin interrumpir el registro del pedido.
+        - No descuenta existencias al registrar el pedido.
+        - No utiliza una transacción atómica explícita para agrupar
+          la creación del pedido y sus detalles.
     """
     productos = ProductoGranel.objects.filter(estado=True)
 

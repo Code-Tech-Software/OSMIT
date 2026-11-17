@@ -4,6 +4,19 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!reporte) return;
 
     const $ = id => document.getElementById(id);
+
+    // Evitar que los botones conserven el foco al cerrar los modales
+    ['modalDetalleProducto', 'modalResumenDestinos'].forEach(id => {
+        const modal = $(id);
+        if (!modal) return;
+
+        modal.addEventListener('hide.bs.modal', function () {
+            if (this.contains(document.activeElement)) {
+                document.activeElement.blur();
+            }
+        });
+    });
+
     const listaSemanas = $('listaSemanas');
     const buscarSemana = $('buscarSemana');
     const btnSemanas = $('btnSemanas');
