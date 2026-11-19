@@ -1,0 +1,207 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Corte de inventario minibodega</title>
+    <style>
+        @page {
+            size: letter landscape;
+            margin: 0;
+
+            @frame encabezado {
+                -pdf-frame-content: encabezado-pagina;
+                left: 0.8cm;
+                top: 0.5cm;
+                width: 26.3cm;
+                height: 1.3cm;
+            }
+
+            @frame contenido {
+                left: 0.8cm;
+                top: 2cm;
+                width: 26.3cm;
+                height: 17.5cm;
+            }
+
+            @frame pie {
+                -pdf-frame-content: pie-pagina;
+                left: 0.8cm;
+                top: 19.7cm;
+                width: 26.3cm;
+                height: 1.5cm;
+            }
+        }
+
+        body {
+            font-family: Helvetica, Arial, sans-serif;
+            font-size: {{ tamano_letra }}px;
+            color: #222;
+            line-height: 1.15;
+        }
+
+        table { border-collapse: collapse; border-spacing: 0; }
+        td, th { vertical-align: top; padding: 0; }
+
+        /* ENCABEZADO */
+        .encabezado {
+            text-align: center;
+            border-bottom: 1px solid #333;
+            padding-bottom: 4px;
+        }
+        .encabezado h2 {
+            font-size: 13px;
+            margin: 0 0 4px;
+            font-weight: bold;
+        }
+        .encabezado p { font-size: 9px; margin: 2px 0; }
+
+        /* CUATRO COLUMNAS */
+        .columnas {
+            width: 100%;
+            table-layout: fixed;
+        }
+        .columna {
+            width: 24.25%;
+            vertical-align: top;
+        }
+        .separador { width: 1%; }
+
+        .titulo-columna {
+            width: 100%;
+            background: #2c3e50;
+            color: #fff;
+            font-size: 10px;
+            font-weight: bold;
+            text-align: center;
+            padding: 5px 2px;
+            margin-bottom: 4px;
+        }
+
+        /* GRUPOS DE PRECIOS */
+        .grupo {
+            width: 100%;
+            table-layout: fixed;
+            border: 1px solid #ccc;
+            margin-bottom: 4px;
+        }
+        .grupo th {
+            background: #eef2f5;
+            font-size: 9px;
+            padding: 3px 4px;
+            text-align: left;
+            font-weight: bold;
+            border-bottom: 1px solid #ccc;
+        }
+        .grupo td {
+            font-size: 9px;
+            padding: 2px 4px;
+            vertical-align: middle;
+        }
+        .producto { width: 78%; }
+        .cantidad {
+            width: 22%;
+            text-align: right;
+            font-weight: bold;
+        }
+        .subtotal td {
+            background: #f5f5f5;
+            border-top: 1px solid #ccc;
+            font-weight: bold;
+        }
+        .derecha { text-align: right; }
+
+        /* PIE */
+        .pie-tabla { width: 100%; margin-bottom: 5px; }
+        .pie-tabla td {
+            border: 1px solid #333;
+            padding: 4px 6px;
+            background: #f4f6f8;
+        }
+        .total { font-size: 10px; font-weight: bold; }
+
+        .firma { text-align: center; }
+        .tabla-firma { width: 100%; }
+        .espacio-firma { width: 35%; }
+        .celda-firma { width: 30%; text-align: center; }
+        .linea-firma { border-bottom: 1px solid #333; height: 10px; }
+        .texto-firma { font-size: 8px; font-weight: bold; }
+        .nombre-repartidor { font-size: 8px; }
+    </style>
+</head>
+<body>
+    <!-- ENCABEZADO -->
+    <div id="encabezado-pagina" class="encabezado">
+        <h2>OSMIT - CORTE DE INVENTARIO MINIBODEGA</h2>
+        <p>
+            <strong>Corte:</strong> #{{ corte.id }} &nbsp;|&nbsp;
+            <strong>Fecha:</strong> {{ corte.fecha|date:"d/m/Y H:i" }} &nbsp;|&nbsp;
+            <strong>Ruta:</strong> {{ corte.mini_bodega.ruta.nombre }} &nbsp;|&nbsp;
+            <strong>Repartidor:</strong> {{ repartidor }}
+        </p>
+    </div>
+
+    <!-- CUATRO COLUMNAS -->
+    <table class="columnas">
+        <tr>
+            {% for columna in columnas %}
+                <td class="columna">
+                    <table class="titulo-columna">
+                        <tr><td>{{ columna.titulo }}</td></tr>
+                    </table>
+
+                    {% for grupo in columna.grupos %}
+                        <table class="grupo">
+                            <tr>
+                                <th colspan="2">PRECIO ${{ grupo.precio|floatformat:2 }}</th>
+                            </tr>
+                            {% for producto in grupo.productos %}
+                                <tr>
+                                    <td class="producto">
+                                        {{ producto.nombre }} {{ producto.presentacion }}
+                                    </td>
+                                    <td class="cantidad">
+                                        {{ producto.cantidad|floatformat:-2 }}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                            <tr class="subtotal">
+                                <td>Subtotal</td>
+                                <td class="derecha">${{ grupo.subtotal|floatformat:2 }}</td>
+                            </tr>
+                        </table>
+                    {% endfor %}
+                </td>
+
+                {% if not forloop.last %}
+                    <td class="separador"></td>
+                {% endif %}
+            {% endfor %}
+        </tr>
+    </table>
+
+    <!-- TOTAL Y FIRMA -->
+    <div id="pie-pagina">
+        <table class="pie-tabla">
+            <tr>
+                <td class="total">VALOR TOTAL DEL INVENTARIO</td>
+                <td class="total derecha">${{ total_inventario|floatformat:2 }} MXN</td>
+            </tr>
+        </table>
+
+        <div class="firma">
+            <table class="tabla-firma">
+                <tr>
+                    <td class="espacio-firma"></td>
+                    <td class="celda-firma">
+                        <div class="linea-firma"></div>
+                        <div class="texto-firma">Firma del repartidor</div>
+                        <div class="nombre-repartidor">{{ repartidor }}</div>
+                    </td>
+                    <td class="espacio-firma"></td>
+                </tr>
+            </table>
+        </div>
+    </div>
+</body>
+</html>

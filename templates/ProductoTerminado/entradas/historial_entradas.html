@@ -13,7 +13,7 @@
         <!-- FILTROS -->
         <div class="filtros-card mb-4">
             <form method="get" class="row g-3 align-items-end">
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <label for="desde" class="form-label fw-semibold">Desde</label>
                     <input type="date"
                            id="desde"
@@ -21,7 +21,7 @@
                            class="form-control"
                            value="{{ desde|default:'' }}">
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <label for="hasta" class="form-label fw-semibold">Hasta</label>
                     <input type="date"
                            id="hasta"
@@ -29,9 +29,41 @@
                            class="form-control"
                            value="{{ hasta|default:'' }}">
                 </div>
-                <div class="col-md-4 d-flex gap-2">
-                    <button type="submit" class="btn btn-primary">Buscar</button>
-                    <a href="{% url 'historial_entradasPT' %}" class="btn btn-secondary">Limpiar</a>
+                <div class="col-md-6">
+                    <label for="producto" class="form-label fw-semibold">Buscar producto</label>
+                    <div class="filtros-acciones">
+                        <div class="buscador-producto {% if producto %}activo{% endif %}"
+                             id="buscadorProducto">
+                            <input type="text"
+                                   id="producto"
+                                   name="producto"
+                                   class="buscador-input"
+                                   placeholder="Ej. Pistache..."
+                                   value="{{ producto|default:'' }}"
+                                   aria-label="Buscar producto">
+                            <button type="button"
+                                    class="buscador-toggle"
+                                    id="toggleBuscador"
+                                    aria-label="Abrir o cerrar buscador"
+                                    aria-expanded="{% if producto %}true{% else %}false{% endif %}">
+                                <svg xmlns="http://www.w3.org/2000/svg"
+                                     width="19"
+                                     height="19"
+                                     viewBox="0 0 24 24"
+                                     fill="none"
+                                     stroke="currentColor"
+                                     stroke-width="2.5"
+                                     stroke-linecap="round"
+                                     stroke-linejoin="round"
+                                     aria-hidden="true">
+                                    <circle cx="11" cy="11" r="8"></circle>
+                                    <path d="m21 21-4.35-4.35"></path>
+                                </svg>
+                            </button>
+                        </div>
+                        <button type="submit" class="btn btn-primary">Buscar</button>
+                        <a href="{% url 'historial_entradasPT' %}" class="btn btn-secondary">Limpiar</a>
+                    </div>
                 </div>
             </form>
         </div>

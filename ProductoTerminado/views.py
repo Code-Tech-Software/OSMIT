@@ -2422,69 +2422,71 @@ def eliminar_presentacion(request, pk):
     return redirect('lista_presentaciones')
 
 
+
 @login_required
 @requiere_roles("Producto Terminado", "Recursos Humanos")
 def historial_entradas(request):
     """
-    Muestra el historial de entradas de producto terminado.
+    Consulta el historial de entradas de producto terminado.
 
-    Permite consultar las entradas registradas dentro de un rango
-    de fechas, utilizando el día actual como valor predeterminado.
+    Filtra las entradas por un rango de fechas y, opcionalmente, por
+    el nombre de un producto registrado en sus detalles. La búsqueda
+    no distingue mayúsculas y minúsculas e incluye todas las
+    presentaciones del producto coincidente.
 
-    Obtiene el usuario responsable de cada entrada e identifica
-    mediante una anotación si tiene correcciones registradas
-    en CorreccionPTerminado.
-
-    Los resultados se ordenan por fecha de entrada descendente,
-    mostrando primero los registros más recientes.
+    Conserva la información del usuario responsable y anota si cada
+    entrada tiene correcciones registradas en CorreccionPTerminado.
+    Los resultados se ordenan de la fecha más reciente a la más antigua.
 
     Args:
-        request (HttpRequest): Solicitud HTTP con los parámetros
-            opcionales 'desde' y 'hasta' para filtrar las entradas.
+        request (HttpRequest): Solicitud con los parámetros GET
+            opcionales 'desde', 'hasta' y 'producto'.
 
     Returns:
-        HttpResponse: Renderiza el historial de entradas con sus
-            fechas de filtrado y el indicador 'fue_corregida'.
-
-    Ejemplo GET:
-        ?desde=2026-11-01&hasta=2026-11-14
+        HttpResponse: Historial filtrado, fechas seleccionadas,
+            producto buscado e indicador 'fue_corregida'.
 
     Notes:
-        - Requiere autenticación y el rol Producto Terminado
-          o Recursos Humanos.
-        - Si no se especifican fechas, muestra las entradas de hoy.
-        - La anotación 'fue_corregida' indica si existe al menos
-          una corrección asociada a la entrada.
+        - Requiere autenticación y rol Producto Terminado o Recursos Humanos.
+        - Sin fechas especificadas, consulta únicamente el día actual.
+        - Sin producto especificado, muestra todas las entradas del período.
+        - El filtro por producto evita duplicar entradas con varias coincidencias.
     """
     hoy = timezone.localdate()
-
     desde = request.GET.get("desde") or hoy.strftime("%Y-%m-%d")
     hasta = request.GET.get("hasta") or hoy.strftime("%Y-%m-%d")
+    producto = request.GET.get("producto", "").strip()
+
     entradas = (
-    EntradaPTerminado.objects
-    .select_related("usuario")
-    .annotate(
-        fue_corregida=Exists(
-            CorreccionPTerminado.objects.filter(
-                entrada=OuterRef("pk")
+        EntradaPTerminado.objects
+        .select_related("usuario")
+        .annotate(
+            fue_corregida=Exists(
+                CorreccionPTerminado.objects.filter(entrada=OuterRef("pk"))
             )
         )
+        .filter(fecha_entrada__date__gte=desde, fecha_entrada__date__lte=hasta)
     )
-    .filter(
-        fecha_entrada__date__gte=desde,
-        fecha_entrada__date__lte=hasta
-    )
-    .order_by("-fecha_entrada"))
 
-    return render(
-        request,
-        "ProductoTerminado/entradas/historial_entradas.html",
-        {
-            "entradas": entradas,
-            "desde": desde,
-            "hasta": hasta,
-        }
-    )
+    if producto:
+        entradas = entradas.filter(
+            Exists(
+                DetalleEntradaPTerminado.objects.filter(
+                    entrada_p_terminado=OuterRef("pk"),
+                    producto_variacion__producto__nombre__icontains=producto
+                )
+            )
+        )
+
+    entradas = entradas.order_by("-fecha_entrada")
+
+    return render(request, "ProductoTerminado/entradas/historial_entradas.html", {
+        "entradas": entradas,
+        "desde": desde,
+        "hasta": hasta,
+        "producto": producto
+    })
+
 
 @login_required
 @requiere_roles("Producto Terminado", "Recursos Humanos")
@@ -2592,69 +2594,52 @@ def detalle_entrada(request, entrada_id):
 
 
 
+
 @login_required
 @requiere_roles("Producto Terminado", "Recursos Humanos")
 def historial_salidas(request):
     """
     Muestra el historial de salidas de producto terminado.
 
-    Permite consultar las salidas registradas dentro de un rango
-    de fechas, utilizando el día actual como valor predeterminado.
-
-    Obtiene el usuario y la ruta asociados a cada salida e identifica
-    mediante una anotación si tiene correcciones registradas
-    en CorreccionPTerminado.
-
-    Los resultados se ordenan por fecha de salida descendente,
-    mostrando primero los registros más recientes.
-
-    Args:
-        request (HttpRequest): Solicitud HTTP con los parámetros
-            opcionales 'desde' y 'hasta' para filtrar las salidas.
-
-    Returns:
-        HttpResponse: Renderiza el historial de salidas con sus
-            fechas de filtrado y el indicador 'fue_corregida'.
-
-    Ejemplo GET:
-        ?desde=2026-11-01&hasta=2026-11-14
-
-    Notes:
-        - Requiere autenticación y el rol Producto Terminado
-          o Recursos Humanos.
-        - Si no se especifican fechas, muestra las salidas de hoy.
-        - La anotación 'fue_corregida' indica si existe al menos
-          una corrección asociada a la salida.
+    Permite filtrar por rango de fechas y nombre de producto,
+    mostrando únicamente las salidas que contienen coincidencias
+    en sus detalles. Conserva el indicador de correcciones.
     """
-    hoy=timezone.localdate()
+    hoy = timezone.localdate()
+    desde = request.GET.get("desde") or hoy.strftime("%Y-%m-%d")
+    hasta = request.GET.get("hasta") or hoy.strftime("%Y-%m-%d")
+    producto = request.GET.get("producto", "").strip()
 
-    desde=request.GET.get("desde") or hoy.strftime("%Y-%m-%d")
-    hasta=request.GET.get("hasta") or hoy.strftime("%Y-%m-%d")
     salidas = (
         SalidaPTerminado.objects
         .select_related("usuario", "ruta")
         .annotate(
             fue_corregida=Exists(
-                CorreccionPTerminado.objects.filter(
-                    salida=OuterRef("pk")
+                CorreccionPTerminado.objects.filter(salida=OuterRef("pk"))
+            )
+        )
+        .filter(fecha_salida__date__gte=desde, fecha_salida__date__lte=hasta)
+    )
+
+    if producto:
+        salidas = salidas.filter(
+            Exists(
+                DetalleSalidaPTerminado.objects.filter(
+                    salida_p_terminado=OuterRef("pk"),
+                    producto_variacion__producto__nombre__icontains=producto
                 )
             )
         )
-        .filter(
-            fecha_salida__date__gte=desde,
-            fecha_salida__date__lte=hasta
-        )
-        .order_by("-fecha_salida")
-    )
-    return render(
-        request,
-        "ProductoTerminado/salidas/historial_salidas.html",
-        {
-            "salidas": salidas,
-            "desde": desde,
-            "hasta": hasta,
-        }
-    )
+
+    salidas = salidas.order_by("-fecha_salida")
+
+    return render(request, "ProductoTerminado/salidas/historial_salidas.html", {
+        "salidas": salidas,
+        "desde": desde,
+        "hasta": hasta,
+        "producto": producto
+    })
+
 
 @login_required
 @requiere_roles("Producto Terminado", "Recursos Humanos")
@@ -4067,38 +4052,29 @@ def reporte_diario_pt_datos(request):
     })
 
 
+
 def identificar_ruta_salida(salida):
     """
-    Identifica el número de ruta asociado a una salida de producto terminado.
+    Identifica la ruta de una salida de producto terminado.
 
-    Para las salidas con destino 'opcion1', reconoce únicamente la ruta 8.
-    Para las salidas con destino 'opcion4', busca referencias a rutas
-    dentro de la nota mediante expresiones regulares.
+    Reconoce las rutas 8 y 9 cuando están asignadas directamente
+    en 'opcion1'. Para 'opcion4', identifica rutas en la nota
+    mediante formatos como Ruta 2, Ruta 02, R 2, R2 o R. 2.
 
-    Args:
-        salida (SalidaPTerminado): Registro de salida que contiene
-            el destino, la ruta asignada y la nota.
-
-    Returns:
-        int | None: Número de ruta identificado, entre 1 y 11,
-            o None cuando no es posible determinar una ruta única.
-
-    Notes:
-        - Para 'opcion1', únicamente devuelve 8 si ruta_id es 8.
-        - Para 'opcion4', analiza el contenido de la nota.
-        - Reconoce formatos como 'Ruta 3', 'ruta 03' y 'RUTA 11'.
-        - Ignora diferencias entre mayúsculas y minúsculas.
-        - Si encuentra varias rutas distintas, devuelve None.
-        - No modifica los datos de la salida.
+    Devuelve None si no encuentra una ruta única.
     """
     if salida.destino == "opcion1":
-        return 8 if salida.ruta_id == 8 else None
+        return salida.ruta_id if salida.ruta_id in (8, 9) else None
 
     if salida.destino != "opcion4":
         return None
 
     nota = salida.nota or ""
-    coincidencias = re.findall(r"\bruta\s*0?(1[01]|[1-9])\b", nota, re.IGNORECASE)
+    coincidencias = re.findall(
+        r"\b(?:ruta|r\.?)\s*0?(1[01]|[1-9])\b",
+        nota,
+        re.IGNORECASE
+    )
     rutas = set(map(int, coincidencias))
 
     if len(rutas) == 1:
@@ -4106,49 +4082,42 @@ def identificar_ruta_salida(salida):
 
     return None
 
+
+
 def identificar_ruta_reporte(salida):
     """
-    Identifica la ruta correspondiente a una salida para su clasificación
-    dentro del reporte de rutas de producto terminado.
+    Identifica la ruta correspondiente a una salida para el reporte.
 
-    Reconoce directamente la ruta 8 cuando el destino es 'opcion1'.
-    Para las salidas con destino 'opcion4', analiza la nota y aplica
-    validaciones adicionales para evitar asignaciones ambiguas.
-
-    Args:
-        salida (SalidaPTerminado): Registro de salida que contiene
-            el destino, la ruta y las observaciones.
-
-    Returns:
-        int | None: Número de ruta identificado o None cuando
-            la salida no cumple las condiciones de clasificación.
-
-    Notes:
-        - Para 'opcion1', únicamente reconoce la ruta 8.
-        - Para 'opcion4', identifica rutas mediante expresiones regulares.
-        - Rechaza notas que contienen referencias ambiguas como
-          'rutas' junto con 'son' o 'cada'.
-        - Rechaza determinadas referencias a números separados
-          por comas que podrían indicar múltiples rutas.
-        - Requiere identificar exactamente una ruta distinta.
-        - Excluye la ruta 8 cuando se identifica desde 'opcion4'.
-        - No modifica los registros de salidas.
+    - opcion1: reconoce las rutas 8 y 9 asignadas directamente.
+    - opcion4: busca rutas del 1 al 11 dentro de la nota.
+    - Acepta Ruta 2, Ruta 02, R 2, R2 y R. 2.
+    - Mantiene las validaciones contra referencias ambiguas.
+    - Excluye la ruta 8 cuando procede de Otros.
+    - Permite la ruta 9 desde Otros para registros históricos.
     """
     if salida.destino == "opcion1":
-        return 8 if salida.ruta_id == 8 else None
+        return salida.ruta_id if salida.ruta_id in (8, 9) else None
+
     if salida.destino != "opcion4":
         return None
 
     nota = salida.nota or ""
-    rutas = {int(n) for n in re.findall(r"\bruta\s*0?(1[01]|[1-9])\b", nota, re.I)}
-    if re.search(r"\brutas?\b", nota, re.I) and re.search(r"\b(?:son|cada)\b", nota, re.I):
+    patron_ruta = r"\b(?:ruta|r\.?)\s*0?(1[01]|[1-9])\b"
+
+    rutas = {int(n) for n in re.findall(patron_ruta, nota, re.IGNORECASE)}
+
+    if re.search(r"\brutas?\b", nota, re.IGNORECASE) and re.search(r"\b(?:son|cada)\b", nota, re.IGNORECASE):
         return None
-    if re.search(r"\bruta\s*(?:que\s+son\s+la\s+)?\d+\s*,\s*\d+", nota, re.I):
+
+    if re.search(r"\b(?:ruta|r\.?)\s*(?:que\s+son\s+la\s+)?\d+\s*,\s*\d+", nota, re.IGNORECASE):
         return None
+
     if len(rutas) != 1:
         return None
+
     numero = next(iter(rutas))
     return numero if numero != 8 else None
+
 
 
 def obtener_datos_reporte_rutas(inicio, fin):

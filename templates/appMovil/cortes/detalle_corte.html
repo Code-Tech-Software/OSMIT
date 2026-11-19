@@ -134,6 +134,12 @@
         </div>
         <!-- BOTONES -->
         <div class="d-flex justify-content-end gap-2 mt-4">
+            <a href="{% url 'pdf_corte_minibodega' corte.id %}"
+               class="btn btn-warning"
+               target="_blank"
+               rel="noopener">
+                <i class="bi bi-file-earmark-pdf me-1"></i> Descargar PDF
+            </a>
             <a href="{% url 'lista_cortes_minibodega' %}" class="btn btn-secondary">Regresar</a>
             {% if corte.estado == "pendiente" %}
                 <a href="{% url 'ajustar_inventario_minibodega' corte.id %}"

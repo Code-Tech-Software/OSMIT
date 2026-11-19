@@ -8,6 +8,7 @@ from .forms import RegistroForm, LoginForm, EditarPerfilForm, TurnoUsuarioForm, 
 from .models import Usuario, TurnoUsuario, Rol, Turno
 from django.contrib import messages
 from .decorators import solo_administrador,requiere_roles
+from django.contrib.auth import get_user_model
 
 @login_required
 @requiere_roles("Recursos Humanos")
@@ -36,8 +37,20 @@ def iniciar_sesion(request):
             login(request, usuario)
             return redirect('dashboard')
         else:
-            form.errors.pop('__all__', None)  # Remueve el mensaje de Django
-            messages.error(request, 'Usuario o contraseña incorrectos.')
+            username = request.POST.get('username', '').strip()
+            Usuario = get_user_model()
+
+            if not username:
+                mensaje = 'Debes ingresar tu nombre de usuario.'
+            elif not Usuario.objects.filter(username__iexact=username).exists():
+                mensaje = 'El nombre de usuario no existe.'
+            elif not Usuario.objects.filter(username__iexact=username, is_active=True).exists():
+                mensaje = 'Tu cuenta está desactivada. Contacta al administrador.'
+            else:
+                mensaje = 'La contraseña es incorrecta o no se pudo autenticar la cuenta.'
+
+            form.errors.pop('__all__', None)
+            messages.error(request, mensaje)
     else:
         form = LoginForm()
     return render(request, 'Usuario/login.html', {'form': form})

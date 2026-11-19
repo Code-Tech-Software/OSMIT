@@ -99,3 +99,94 @@ body.dark-mode #historialEntradasPT .dt-container .dt-info,
     #historialEntradasPT .tabla-card { padding: 15px; }
     #historialEntradasPT .titulo-pagina { font-size: 1.4rem; }
 }
+
+
+/* =========================================
+   BUSCADOR ANIMADO Y BOTONES
+========================================= */
+#historialEntradasPT .filtros-acciones {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    flex-wrap: nowrap;
+}
+#historialEntradasPT .buscador-producto {
+    display: flex;
+    align-items: center;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    overflow: hidden;
+    border: 1px solid var(--he-borde);
+    border-radius: 25px;
+    background: var(--he-fondo);
+    transition: flex-basis .4s ease, width .4s ease, border-color .3s ease;
+}
+#historialEntradasPT .buscador-producto.activo {
+    flex-basis: 240px;
+    width: 240px;
+    border-color: #0d6efd;
+}
+#historialEntradasPT .buscador-input {
+    flex: 1;
+    min-width: 0;
+    width: 0;
+    height: 100%;
+    padding: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--he-texto);
+    font-size: 14px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .25s ease, padding .3s ease;
+}
+#historialEntradasPT .buscador-producto.activo .buscador-input {
+    padding: 0 12px;
+    opacity: 1;
+    pointer-events: auto;
+}
+#historialEntradasPT .buscador-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 42px;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: #0d6efd;
+    color: #fff;
+    cursor: pointer;
+    transition: background .2s ease;
+}
+#historialEntradasPT .buscador-toggle:hover {
+    background: #0b5ed7;
+}
+#historialEntradasPT .filtros-acciones > .btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+body.dark-mode #historialEntradasPT .buscador-producto,
+[data-bs-theme="dark"] #historialEntradasPT .buscador-producto {
+    background: var(--he-fondo);
+    border-color: var(--he-borde);
+}
+body.dark-mode #historialEntradasPT .buscador-producto.activo,
+[data-bs-theme="dark"] #historialEntradasPT .buscador-producto.activo {
+    border-color: #80b6ff;
+}
+@media (max-width: 768px) {
+    #historialEntradasPT .filtros-acciones { flex-wrap: wrap; }
+    #historialEntradasPT .buscador-producto.activo {
+        flex-basis: 100%;
+        width: 100%;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    #historialEntradasPT .buscador-producto,
+    #historialEntradasPT .buscador-input { transition: none; }
+}

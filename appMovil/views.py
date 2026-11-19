@@ -89,7 +89,14 @@ from .forms import DispositivoForm, FiltroResumenOperacionesForm
 from appMovil.serializers import *
 from .autenticacion_dispositivo import DispositivoActivoPermission
 
+from collections import defaultdict
+from decimal import Decimal
 
+from django.contrib.auth.decorators import login_required
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
+from django.template.loader import get_template
+from xhtml2pdf import pisa
 
 
 # Create your views here.
@@ -4014,7 +4021,129 @@ def ajustar_inventario_minibodega(request, corte_id):
     }
     return render(request, 'appMovil/cortes/ajuste_inventario.html', context)
 
-    
+
+@login_required
+@requiere_roles("Producto Terminado", "Recursos Humanos")
+def pdf_corte_minibodega(request, corte_id):
+    """Genera el corte de MiniBodega en cuatro columnas horizontales."""
+    corte = get_object_or_404(
+        CorteInventarioMiniBodega.objects.select_related("mini_bodega__ruta", "mini_bodega__usuario"),
+        id=corte_id
+    )
+    detalles = DetalleCorteInventarioMiniBodega.objects.filter(
+        corte_inventario=corte
+    ).select_related(
+        "mini_bodega_detalle__producto_variacion__producto",
+        "mini_bodega_detalle__producto_variacion__presentacion"
+    )
+
+    PRODUCTOS_A = [
+        267, 268, 269, 270, 271, 272, 273, 274, 275, 276,
+        277, 278, 279, 280, 281, 282, 284, 285, 288, 289,
+        286, 287, 294, 295, 291, 292, 293, 314, 313, 318,
+        317, 315, 316, 290
+    ]
+    PRODUCTOS_B = [
+        312, 298, 299, 300, 304, 301, 303, 302, 283,
+        305, 306, 307, 308, 310, 311, 309, 296, 297
+    ]
+
+    orden_a = {producto_id: i for i, producto_id in enumerate(PRODUCTOS_A)}
+    orden_b = {producto_id: i for i, producto_id in enumerate(PRODUCTOS_B)}
+    agrupados = {"A": defaultdict(list), "B": defaultdict(list)}
+    total_inventario = Decimal("0.00")
+
+    for detalle in detalles:
+        variacion = detalle.mini_bodega_detalle.producto_variacion
+        producto_id = variacion.producto_id
+
+        if producto_id in orden_a:
+            tipo, orden = "A", orden_a[producto_id]
+        elif producto_id in orden_b:
+            tipo, orden = "B", orden_b[producto_id]
+        else:
+            continue
+
+        precio, cantidad = variacion.precio, detalle.stock_real
+        agrupados[tipo][precio].append({
+            "nombre": variacion.producto.nombre,
+            "presentacion": variacion.presentacion.nombre,
+            "cantidad": cantidad,
+            "orden": orden
+        })
+        total_inventario += precio * cantidad
+
+    # Ordenar los productos dentro de cada precio.
+    grupos_a = []
+    grupos_b = []
+
+    for tipo, destino in [("A", grupos_a), ("B", grupos_b)]:
+        for precio, productos in sorted(agrupados[tipo].items()):
+            productos.sort(key=lambda p: (p["orden"], p["presentacion"]))
+            subtotal = sum((precio * p["cantidad"] for p in productos), Decimal("0.00"))
+            destino.append({
+                "precio": precio,
+                "productos": productos,
+                "subtotal": subtotal
+            })
+
+    # Dividir Productos A en tres columnas, equilibrando el número de filas.
+    total_filas_a = sum(len(g["productos"]) + 2 for g in grupos_a)
+    capacidad = max(1, (total_filas_a + 2) // 3)
+    columnas_a = [[] for _ in range(3)]
+    columna_actual = 0
+    filas_actuales = 0
+
+    for grupo in grupos_a:
+        pendientes = list(grupo["productos"])
+
+        while pendientes:
+            if columna_actual < 2 and filas_actuales >= capacidad:
+                columna_actual += 1
+                filas_actuales = 0
+
+            espacio = capacidad - filas_actuales
+            if columna_actual < 2 and espacio < 3:
+                columna_actual += 1
+                filas_actuales = 0
+                espacio = capacidad
+
+            cantidad_bloque = max(1, espacio - 2) if columna_actual < 2 else len(pendientes)
+            bloque = pendientes[:cantidad_bloque]
+            pendientes = pendientes[cantidad_bloque:]
+
+            subtotal = sum((grupo["precio"] * p["cantidad"] for p in bloque), Decimal("0.00"))
+            columnas_a[columna_actual].append({
+                "precio": grupo["precio"],
+                "productos": bloque,
+                "subtotal": subtotal
+            })
+            filas_actuales += len(bloque) + 2
+
+    columnas = [
+        {"titulo": "PRODUCTOS A - 1", "grupos": columnas_a[0]},
+        {"titulo": "PRODUCTOS A - 2", "grupos": columnas_a[1]},
+        {"titulo": "PRODUCTOS A - 3", "grupos": columnas_a[2]},
+        {"titulo": "PRODUCTOS B", "grupos": grupos_b}
+    ]
+
+    context = {
+        "corte": corte,
+        "columnas": columnas,
+        "total_inventario": total_inventario,
+        "repartidor": corte.mini_bodega.usuario,
+        "tamano_letra": 9
+    }
+
+    response = HttpResponse(content_type="application/pdf")
+    response["Content-Disposition"] = f'inline; filename="corte_minibodega_{corte.id}.pdf"'
+    html = get_template("appMovil/cortes/pdf_corte_minibodega.html").render(context)
+    resultado = pisa.CreatePDF(html, dest=response)
+
+    if resultado.err:
+        return HttpResponse("Ocurrió un error al generar el PDF.", status=500)
+    return response
+
 
 
 ORDEN_PRESENTACIONES_CORTE_MINIBODEGA = [

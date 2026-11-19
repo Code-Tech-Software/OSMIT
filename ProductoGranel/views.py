@@ -1,36 +1,54 @@
-from . import models
-from .models import PedidoProduccion, DetallePedidoProduccion, ProductoGranel, SalidaGranel, DetalleSalidaGranel, Lote, \
-    EntradaGranel, DetalleEntradaGranel, DevolucionGranel, DetalleDevolucionGranel, DetalleCorteInventarioGranel, \
-    CorteInventarioGranel, CategoriaProducto, Proveedor
-from .forms import ProductoGranelForm, SalidaGranelForm, PedidoProduccionForm, DevolucionGranelForm, \
-    CorteInventarioForm, CategoriaProductoForm, ProveedorForm
-from django.db import transaction
-from decimal import Decimal
-from django.utils import timezone
-from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth.decorators import login_required
-from django.contrib import messages
-from django.db.models import Sum
-from datetime import timedelta
-from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth.decorators import login_required
-from .models import ProductoGranel
-from .forms import ProductoGranelForm
-from django.views.decorators.http import require_POST
-from Usuario.decorators import requiere_roles,solo_administrador
-from .utils.lotes import obtener_siguiente_numero_lote
-from datetime import date
-from django.db.models import Prefetch
-from django.utils.dateparse import parse_date
-from django.contrib.auth.decorators import login_required
-from django.http import JsonResponse
-from django.utils import timezone
-from django.utils.dateparse import parse_date
-from django.db.models import Count
-from django.db.models.functions import TruncDate
+# =========================================================
+# LIBRERÍAS DE PYTHON
+# =========================================================
 from datetime import date, timedelta
+from decimal import Decimal
 
+# =========================================================
+# DJANGO
+# =========================================================
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.db import transaction
+from django.db.models import Count, DecimalField, ExpressionWrapper, F, Prefetch, Sum
+from django.db.models.functions import TruncDate
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.utils.dateparse import parse_date
+from django.utils.timezone import now
+from django.views.decorators.http import require_GET, require_POST
 
+# =========================================================
+# LIBRERÍAS EXTERNAS
+# =========================================================
+import pusher
+
+# =========================================================
+# MODELOS
+# =========================================================
+from . import models
+from .models import (
+    CategoriaProducto, CorteInventarioGranel, DetalleCorteInventarioGranel,
+    DetalleDevolucionGranel, DetalleEntradaGranel, DetallePedidoProduccion,
+    DetalleSalidaGranel, DevolucionGranel, EntradaGranel, Lote,
+    PedidoProduccion, ProductoGranel, Proveedor, SalidaGranel
+)
+
+# =========================================================
+# FORMULARIOS
+# =========================================================
+from .forms import (
+    CategoriaProductoForm, CorteInventarioForm, DevolucionGranelForm,
+    PedidoProduccionForm, ProductoGranelForm, ProveedorForm, SalidaGranelForm
+)
+
+# =========================================================
+# DECORADORES Y UTILIDADES
+# =========================================================
+from Usuario.decorators import requiere_roles, solo_administrador
+from .utils.lotes import obtener_siguiente_numero_lote
 # REGISTRO DE ENTRADAS
 
 @login_required
@@ -492,8 +510,27 @@ def registrar_pedido_produccion(request):
 @requiere_roles("Producto a Granel")
 def lista_pedidos(request):
     """
-    Vista para listar los pedidos de producción.
-    Se muestran todos los pedidos ordenados por fecha, de modo que los más recientes aparezcan primero.
+    Muestra el listado de pedidos de producción para Producto a Granel.
+
+    Consulta los 100 pedidos de producción más recientes, ordenados
+    por fecha de registro de manera descendente, y los presenta
+    en el listado correspondiente al módulo Producto a Granel.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para consultar
+            el listado de pedidos de producción.
+
+    Returns:
+        HttpResponse: Renderiza el template de pedidos de Producto
+            a Granel con los registros obtenidos.
+
+    Notes:
+        - Requiere autenticación y el rol Producto a Granel.
+        - Consulta los pedidos registrados en PedidoProduccion.
+        - Ordena los resultados por fecha_pedido descendente.
+        - Limita la consulta a un máximo de 100 pedidos.
+        - No aplica filtros por estado, usuario ni fecha.
+        - No modifica los pedidos ni sus detalles.
     """
     pedidos = PedidoProduccion.objects.all().order_by('-fecha_pedido')[:100]  # Solo consulta 100
     return render(request, 'ProductoGranel/pedidos/lista_pedidos.html', {'pedidos': pedidos})
@@ -503,8 +540,27 @@ def lista_pedidos(request):
 @requiere_roles("Producción")
 def lista_pedidos_produccion(request):
     """
-    Vista para listar los pedidos de producción.
-    Se muestran todos los pedidos ordenados por fecha, de modo que los más recientes aparezcan primero.
+    Muestra el listado de pedidos de producción para el área de Producción.
+
+    Obtiene los 100 pedidos de producción más recientes, ordenados
+    por fecha de registro de manera descendente, y los presenta
+    en el listado correspondiente al módulo de Producción.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP para consultar
+            el listado de pedidos de producción.
+
+    Returns:
+        HttpResponse: Renderiza el template de Producción con
+            los pedidos obtenidos de la base de datos.
+
+    Notes:
+        - Requiere autenticación y el rol Producción.
+        - Consulta los pedidos registrados en PedidoProduccion.
+        - Ordena los resultados por fecha_pedido descendente.
+        - Limita la consulta a un máximo de 100 pedidos.
+        - No aplica filtros por estado, usuario ni fecha.
+        - No modifica los pedidos ni sus detalles.
     """
     pedidos = PedidoProduccion.objects.all().order_by('-fecha_pedido')[:100]  # Solo consulta 100
     return render(request, 'Produccion/lista_pedidos.html', {'pedidos': pedidos})
@@ -513,10 +569,49 @@ def lista_pedidos_produccion(request):
 @login_required
 def aceptar_pedido_produccion(request, pedido_id):
     """
-    Vista para aceptar un pedido de producción.
-    Se valida que exista stock suficiente en los lotes activos para cada producto, se descuenta utilizando
-    la lógica FIFO (por lotes) y se registra la salida correspondiente.
-    Finalmente, se actualiza el pedido a 'en_produccion' y se marca como procesado.
+    Acepta un pedido de producción y descuenta el inventario a granel mediante FIFO.
+
+    Obtiene el pedido solicitado y verifica que se encuentre en estado
+    'pendiente'. Posteriormente, valida que cada producto solicitado
+    tenga existencias suficientes en sus lotes activos.
+
+    Si las validaciones son correctas, registra una salida de inventario
+    destinada a Producción y descuenta las cantidades solicitadas,
+    utilizando primero los lotes con fecha de entrada más antigua (FIFO).
+
+    Durante el proceso, registra los detalles de salida asociados a cada
+    lote, marca como agotados aquellos cuya cantidad llega a cero y
+    recalcula las existencias generales de cada producto.
+
+    Finalmente, actualiza el pedido al estado 'en_produccion' y establece
+    su campo procesado en True.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP del usuario que acepta
+            el pedido de producción.
+        pedido_id (int): Identificador del pedido que se desea aceptar.
+
+    Returns:
+        HttpResponseRedirect: Redirige al listado de pedidos después
+            de procesar la solicitud o detectar algún error.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No establece una restricción de rol específica en esta vista.
+        - Solo permite aceptar pedidos con estado 'pendiente'.
+        - Verifica las existencias utilizando únicamente lotes activos.
+        - Rechaza el pedido si algún producto no tiene stock suficiente.
+        - Genera un registro en SalidaGranel con destino 'Produccion'.
+        - Utiliza FIFO según la fecha de entrada de los lotes.
+        - Permite descontar cantidades de varios lotes para un mismo producto.
+        - Registra cada movimiento en DetalleSalidaGranel.
+        - Marca los lotes sin existencias como 'agotado'.
+        - Recalcula el stock general a partir de los lotes activos.
+        - Actualiza el pedido a 'en_produccion' y procesado=True.
+        - Ejecuta las modificaciones dentro de una transacción atómica.
+        - Si ocurre una excepción durante la transacción, revierte
+          las modificaciones realizadas y muestra un mensaje de error.
+        - No envía notificaciones mediante Pusher.
     """
     pedido = get_object_or_404(PedidoProduccion, id=pedido_id)
 
@@ -602,6 +697,37 @@ def aceptar_pedido_produccion(request, pedido_id):
 
 @require_POST
 def rechazar_pedido_produccion(request, pedido_id):
+    """
+    Rechaza un pedido de producción que se encuentre en estado pendiente.
+
+    Obtiene el pedido mediante su identificador y verifica que su estado
+    actual sea 'pendiente'. Si cumple esta condición, cambia su estado
+    a 'rechazado' y guarda la modificación en la base de datos.
+
+    Si el pedido se encuentra en otro estado, impide el rechazo
+    y muestra un mensaje de error.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP POST utilizada para
+            rechazar el pedido de producción.
+        pedido_id (int): Identificador del pedido que se desea rechazar.
+
+    Returns:
+        HttpResponseRedirect: Redirige al listado de pedidos de producción
+            después de procesar la solicitud.
+
+    Notes:
+        - Solo permite solicitudes mediante el método POST.
+        - Obtiene el pedido utilizando get_object_or_404().
+        - Solo permite rechazar pedidos con estado 'pendiente'.
+        - Cambia el estado del pedido a 'rechazado'.
+        - Muestra un mensaje de éxito o error según corresponda.
+        - No elimina el pedido ni sus detalles.
+        - No modifica las existencias del inventario.
+        - No modifica el campo procesado del pedido.
+        - No establece restricciones de autenticación ni de rol
+          directamente mediante decoradores en esta vista.
+    """
     pedido = get_object_or_404(PedidoProduccion, pk=pedido_id)
     if pedido.estado == 'pendiente':
         pedido.estado = 'rechazado'
@@ -612,11 +738,31 @@ def rechazar_pedido_produccion(request, pedido_id):
     return redirect('lista_pedidos')  # Reemplaza con el nombre de la vista actual
 
 
-from django.conf import settings
-import pusher
 
 
 def get_pusher_client():
+    """
+    Crea y configura un cliente de Pusher para enviar notificaciones en tiempo real.
+
+    Inicializa una instancia de Pusher utilizando las credenciales
+    y la configuración definidas en settings.py de Django.
+    Establece una conexión segura mediante SSL para permitir
+    el envío de eventos a los canales configurados.
+
+    Returns:
+        pusher.Pusher: Instancia configurada del cliente Pusher,
+            lista para enviar eventos y notificaciones.
+
+    Notes:
+        - Obtiene las credenciales desde la configuración de Django.
+        - Utiliza PUSHER_APP_ID, PUSHER_KEY y PUSHER_SECRET.
+        - Configura el clúster mediante PUSHER_CLUSTER.
+        - Habilita SSL para las comunicaciones con Pusher.
+        - No envía notificaciones directamente.
+        - No verifica la conexión al crear la instancia.
+        - Puede utilizarse desde distintas vistas del sistema
+          para enviar eventos en tiempo real.
+    """
     return pusher.Pusher(
         app_id=settings.PUSHER_APP_ID,
         key=settings.PUSHER_KEY,
@@ -634,8 +780,58 @@ def get_pusher_client():
 @requiere_roles("Producto a Granel")
 def registrar_devolucion(request, salida_id):
     """
-    Registra devoluciones únicamente de salidas del día actual.
-    Conserva las validaciones de cantidades, lotes y stock.
+    Registra devoluciones de productos a granel asociados a una salida.
+
+    Obtiene la salida correspondiente y verifica que pertenezca al día
+    actual. Permite consultar devoluciones de días anteriores, pero
+    únicamente autoriza registrar nuevas devoluciones de salidas de hoy.
+
+    Consulta los detalles de la salida y calcula las cantidades previamente
+    devueltas de cada producto y lote para determinar cuánto puede
+    devolverse sin superar la cantidad originalmente retirada.
+
+    Al recibir una solicitud POST válida, registra la devolución y sus
+    detalles, actualizando los lotes y las existencias según el estado
+    de los productos devueltos.
+
+    Los productos sin defecto se reincorporan al inventario, mientras
+    que los productos marcados como defectuosos provocan que su lote
+    pase al estado 'inspeccion', sin incrementar las existencias.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que contiene
+            los datos de la devolución, las cantidades y los indicadores
+            de productos defectuosos.
+        salida_id (int): Identificador de la salida de inventario
+            a la que corresponde la devolución.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de devolución con los
+            detalles de la salida, las cantidades previamente devueltas
+            y la disponibilidad para registrar devoluciones.
+        HttpResponseRedirect: Redirige al listado de salidas después
+            de registrar correctamente la devolución o a la misma
+            vista cuando se intenta modificar una salida anterior.
+
+    Notes:
+        - Requiere autenticación y el rol Producto a Granel.
+        - Solo permite registrar devoluciones de salidas del día actual.
+        - Permite consultar el formulario de salidas anteriores.
+        - Calcula las cantidades ya devueltas por producto y lote.
+        - Solo procesa cantidades mayores que cero.
+        - Impide devolver cantidades superiores a las disponibles
+          después de descontar devoluciones anteriores.
+        - Registra cada movimiento en DetalleDevolucionGranel.
+        - Los productos sin defecto incrementan la cantidad del lote
+          y el stock general del producto.
+        - Reactiva los lotes que no estén activos cuando reciben
+          devoluciones sin defecto.
+        - Los productos marcados como defectuosos cambian el estado
+          de su lote a 'inspeccion', sin incrementar el inventario.
+        - Utiliza transaction.atomic() para agrupar las operaciones.
+        - Si ocurre una excepción durante el registro, revierte
+          los cambios realizados dentro de la transacción.
+        - Muestra mensajes de éxito o error según el resultado.
     """
     salida = get_object_or_404(SalidaGranel, id=salida_id)
 
@@ -763,8 +959,45 @@ def registrar_devolucion(request, salida_id):
 @requiere_roles("Producto a Granel")
 def lista_salidas(request):
     """
-    Muestra las salidas de la fecha seleccionada (hoy por defecto).
-    Solo permite registrar devoluciones de salidas del día actual.
+    Muestra el historial de salidas  deproductios por fecha.
+    Obtiene las calidas de inventario correspondientes a la fecha
+    seleccionada mediante el parametro GET ''fecha. Si no se proporciona
+    una fecha, utiliza el dia actual de forma predeterminada.
+
+    Valida el formato de la fecha recibiday, si es invalida,
+    utiliza la fecha actual. Consulta las salidas coreespondientes,
+    incluyebdio la informacion de sus usuarios, y las ordena 
+    desde la mas reciente hasta la mas antigua.
+
+    Tambien determina si la fecha seleccionada corresponde al dia
+    act6ual para indicar al tempalte si se permite registrar devoluciones .
+    Args:
+        request (HttpRequest): Solicitud HTTP que puede incluir
+            el parámetro GET 'fecha' en formato YYYY-MM-DD.
+    Returns:
+        HttpResponse: Renderiza el listado de salidas con los
+            siguientes datos:
+            - salidas: Registros correspondientes a la fecha seleccionada.
+            - fecha_seleccionada: Fecha utilizada para filtrar las salidas.
+            - hoy: Fecha actual según la zona horaria de Django.
+            - permite_devoluciones: Indica si la fecha seleccionada es hoy.
+
+    Ejemplo de parámetro GET:
+        ?fecha=2026-11-17
+
+    Notes:
+        - Requiere autenticación y el rol Producto a Granel.
+        - Muestra las salidas del día actual de forma predeterminada.
+        - Permite consultar salidas de fechas anteriores.
+        - Si la fecha proporcionada es inválida, utiliza la fecha actual.
+        - Filtra las salidas mediante el campo fecha_salida.
+        - Ordena los resultados por fecha de salida descendente.
+        - Utiliza select_related('usuario') para obtener la información
+          del usuario asociado en la misma consulta.
+        - No limita la cantidad de registros obtenidos.
+        - No modifica las salidas ni las existencias del inventario.
+        - La variable permite_devoluciones solo informa al template;
+          esta vista no registra ni bloquea devoluciones directamente.
     """
     hoy = timezone.localdate()
     fecha_str = request.GET.get('fecha', hoy.isoformat())
@@ -793,11 +1026,46 @@ def lista_salidas(request):
 @requiere_roles("Producto a Granel")
 def realizar_corte(request):
     """
-    Vista para realizar el corte de inventario.
-    Se listan todos los productos activos y se muestra el stock teórico.
-    El operario ingresa el stock real y se calcula la diferencia.
-    Si al finalizar el corte ninguna diferencia es encontrada, se marca como 'correcto'.
-    De lo contrario, se marca como 'pendiente' (requiere ajuste).
+    Registra un corte de inventario de productos a granel.
+
+    Obtiene todos los productos activos y permite comparar las existencias
+    teóricas registradas en el sistema con las cantidades reales
+    capturadas durante el conteo físico del inventario.
+
+    Al recibir una solicitud POST válida, crea el registro principal
+    del corte y genera un detalle por cada producto activo, calculando
+    la diferencia entre el stock real y el stock teórico.
+
+    Si todos los productos presentan diferencias iguales a cero,
+    el corte conserva el estado 'correcto'. En caso de detectar
+    al menos una diferencia, cambia su estado a 'pendiente'
+    para indicar que requiere un ajuste de inventario.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que contiene
+            los datos del corte y las cantidades reales de cada producto.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de corte de inventario
+            junto con los productos activos.
+        HttpResponseRedirect: Redirige al listado de cortes cuando
+            el registro se completa correctamente.
+
+    Notes:
+        - Requiere autenticación y el rol Producto a Granel.
+        - Solo incluye productos a granel activos.
+        - Utiliza el stock actual del producto como cantidad teórica.
+        - Obtiene el stock real mediante el campo stock_real_<id>.
+        - Si una cantidad no se proporciona o no puede convertirse
+          a Decimal, utiliza cero como valor predeterminado.
+        - Calcula la diferencia como stock_real - stock_teorico.
+        - Registra un DetalleCorteInventarioGranel por cada producto activo.
+        - Marca ajuste_necesario=True cuando existe alguna diferencia.
+        - Establece el estado 'correcto' cuando no existen diferencias.
+        - Establece el estado 'pendiente' cuando se requiere un ajuste.
+        - No modifica directamente las existencias del inventario.
+        - No utiliza una transacción atómica explícita para agrupar
+          la creación del corte y sus detalles.
     """
     productos = ProductoGranel.objects.filter(estado=True)
 
@@ -863,8 +1131,35 @@ def realizar_corte(request):
 @requiere_roles("Producto a Granel")
 def lista_cortes(request):
     """
-    Vista para listar los cortes de inventario.
-    Un corte requiere ajuste si su estado es 'pendiente'.
+    Muestra el historial de cortes de inventario de productos a granel.
+
+    Consulta todos los cortes de inventario registrados en el sistema
+    y los ordena por fecha descendente, mostrando primero los más recientes.
+
+    Para cada corte, determina si requiere un ajuste de inventario
+    mediante la evaluación de su estado. Cuando el estado es 'pendiente',
+    establece el atributo temporal requiere_ajuste en True; en caso
+    contrario, lo establece en False.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP utilizada para consultar
+            el historial de cortes de inventario.
+
+    Returns:
+        HttpResponse: Renderiza el listado de cortes de inventario
+            con los registros obtenidos y su indicador de ajuste.
+
+    Notes:
+        - Requiere autenticación y el rol Producto a Granel.
+        - Consulta todos los registros de CorteInventarioGranel.
+        - Ordena los cortes por fecha descendente.
+        - No aplica filtros por fecha, usuario ni estado.
+        - No limita la cantidad de registros consultados.
+        - Establece requiere_ajuste=True si el estado es 'pendiente'.
+        - Establece requiere_ajuste=False para cualquier otro estado.
+        - El atributo requiere_ajuste se asigna temporalmente a cada
+          objeto y no se guarda en la base de datos.
+        - No modifica los cortes ni las existencias del inventario.
     """
     cortes = CorteInventarioGranel.objects.all().order_by('-fecha')
     for corte in cortes:
@@ -880,9 +1175,54 @@ def lista_cortes(request):
 @requiere_roles("Producto a Granel")
 def ajustar_inventario(request, corte_id):
     """
-    Ajusta el inventario según el stock real del corte.
-    Si no existen lotes activos y hay stock positivo, crea un lote
-    con numeración consecutiva independiente por producto.
+    Ajusta las existencias de productos a granel segun un corte de inventario.
+
+    Obtiene el corte de inventario y sus detalles para identificar
+    los productos que presentan diferencias entre el stock teorico
+    y el stock real registrado durante el conteo fisico.
+
+    Al recibir una solicitud POST, verifica que el corte no haya sido 
+    ajustado anteriormente. Para cada producto con diferencia  distinta 
+    de cero, actualiza su stock general y calcula la diferencia entre
+    el stock real y la cantidad acumulada en sus lotes activos.
+
+    Si existen lotes activos, aplica la diferencia calculada al ultimo
+    lote segun el orden por fecha de entrada e identificador.
+    Si no existen lotes activos y el stock real es positivo, genera 
+    un nuevo lote con numeracion consecutiva y fecha de caducidad
+    calcualda a partir de la fecha de corte.
+    finalmente marca el corte como 'ajustado' para evitar que se procese nuevamente
+
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST utilizada
+            para consultar o ejecutar el ajuste de inventario.
+        corte_id (int): Identificador del corte de inventario
+            que se desea ajustar.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de ajuste con
+            la información del corte y sus detalles.
+        HttpResponseRedirect: Redirige al listado de cortes después
+            de realizar el ajuste o detectar que ya fue procesado.
+
+    Notes:
+        - Requiere autenticación y el rol Producto a Granel.
+        - Utiliza select_for_update() para bloquear el registro del corte
+          durante su procesamiento.
+        - Impide repetir el ajuste cuando el estado es 'ajustado'.
+        - Solo procesa detalles cuya diferencia sea distinta de cero.
+        - Actualiza el stock general utilizando el stock real del corte.
+        - Calcula las existencias de lotes considerando únicamente
+          aquellos cuyo estado_lote sea 'activo'.
+        - Aplica la diferencia al último lote activo disponible.
+        - Si no existen lotes activos y el stock real es positivo,
+          crea un nuevo lote con estado 'activo'.
+        - Obtiene la numeración mediante obtener_siguiente_numero_lote().
+        - Calcula la caducidad del nuevo lote utilizando la fecha
+          del corte y el tiempo de caducidad del producto.
+        - Marca el corte como 'ajustado' al finalizar.
+        - Ejecuta las modificaciones dentro de transaction.atomic().
+        - No crea registros adicionales de entradas o salidas.
     """
     corte = get_object_or_404(CorteInventarioGranel, id=corte_id)
     detalles = corte.detallecorteinventariogranel_set.all()
@@ -952,7 +1292,37 @@ def ajustar_inventario(request, corte_id):
 @requiere_roles("Producto a Granel")
 def detalle_corte(request, corte_id):
     """
-    Vista para mostrar los detalles de un corte de inventario.
+    Muestra la información detallada de un corte de inventario a granel.
+
+    Obtiene el corte de inventario correspondiente al identificador
+    proporcionado y consulta todos los detalles asociados mediante
+    la relación inversa del modelo DetalleCorteInventarioGranel.
+
+    Permite visualizar los productos incluidos en el corte, junto
+    con sus existencias teóricas, cantidades reales, diferencias
+    registradas e indicadores de ajuste.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP utilizada para consultar
+            la información del corte de inventario.
+        corte_id (int): Identificador del corte que se desea consultar.
+
+    Returns:
+        HttpResponse: Renderiza la página de detalle del corte con
+            los siguientes datos:
+            - corte: Registro principal del corte de inventario.
+            - detalles: Registros asociados al corte seleccionado.
+
+    Notes:
+        - Requiere autenticación y el rol Producto a Granel.
+        - Utiliza get_object_or_404() para obtener el corte solicitado.
+        - Devuelve un error HTTP 404 si el corte no existe.
+        - Consulta los detalles mediante la relación inversa
+          detallecorteinventariogranel_set.
+        - No aplica filtros adicionales a los detalles consultados.
+        - No modifica el estado del corte ni las existencias.
+        - No realiza ajustes de inventario.
+        - Su función es exclusivamente consultar y mostrar información.
     """
     corte = get_object_or_404(CorteInventarioGranel, id=corte_id)
     # Se asume que la relación reversa es 'detallecorteinventariogranel_set'
@@ -968,8 +1338,50 @@ def detalle_corte(request, corte_id):
 @requiere_roles("Producto a Granel", "Recursos Humanos")
 def listar_productos_granel(request):
     """
-    Lista productos a granel con sus lotes disponibles,
-    conservando el filtro de productos activos e inactivos.
+    Muestra el listado de productos a granel y sus lotes disponibles.
+
+    Consulta los productos registrados en el sistema, incluyendo
+    la información de su categoría y proveedor. De forma predeterminada,
+    muestra únicamente los productos activos, pero permite incluir
+    también los inactivos mediante el parámetro GET 'mostrar_todos'.
+
+    Para cada producto, obtiene los lotes disponibles que tienen
+    existencias mayores que cero, están habilitados y presentan
+    el estado 'activo'. Los lotes se ordenan por fecha de caducidad,
+    fecha de entrada e identificador, de forma ascendente.
+
+    Utiliza consultas optimizadas para recuperar las relaciones
+    de categoría, proveedor y lotes, evitando consultas individuales
+    innecesarias al recorrer los productos.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP que puede incluir
+            el parámetro GET 'mostrar_todos' para controlar
+            la visualización de productos activos e inactivos.
+
+    Returns:
+        HttpResponse: Renderiza el listado de productos a granel
+            con los siguientes datos:
+            - productos: Productos obtenidos con su categoría,
+              proveedor y lotes disponibles precargados.
+            - mostrar_todos: Indicador booleano que determina
+              si se incluyen productos inactivos.
+
+    Notes:
+        - Requiere autenticación y los roles Producto a Granel
+          o Recursos Humanos.
+        - Muestra únicamente productos activos de forma predeterminada.
+        - Incluye productos inactivos cuando mostrar_todos=1.
+        - Solo considera lotes con cantidad mayor que cero.
+        - Excluye lotes deshabilitados o cuyo estado_lote
+          sea diferente de 'activo'.
+        - Ordena los lotes por caducidad, entrada e identificador.
+        - Utiliza select_related() para categoría y proveedor.
+        - Utiliza Prefetch() para cargar los lotes disponibles.
+        - Almacena los lotes precargados en el atributo temporal
+          lotes_disponibles de cada producto.
+        - No excluye productos que carezcan de lotes disponibles.
+        - No modifica productos, lotes ni existencias.
     """
     mostrar_todos = request.GET.get('mostrar_todos') == '1'
     lotes_disponibles = Lote.objects.filter(
@@ -997,7 +1409,43 @@ def listar_productos_granel(request):
 @requiere_roles("Producto a Granel")
 def editar_producto_granel(request, pk):
     """
-    Permite editar un producto a granel existente.
+    Permite consultar y editar la información de un producto a granel.
+
+    Obtiene el producto correspondiente al identificador proporcionado
+    y carga sus datos actuales en el formulario ProductoGranelForm.
+
+    Al recibir una solicitud POST, procesa los datos enviados y los
+    archivos adjuntos, valida la información y guarda los cambios
+    realizados sobre el producto existente.
+
+    Si la actualización se completa correctamente, muestra una
+    notificación de éxito y redirige al listado de productos a granel.
+    Si el formulario contiene errores, vuelve a mostrarlo para
+    permitir su corrección.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que contiene
+            los datos y archivos necesarios para editar el producto.
+        pk (int): Identificador del producto a granel que se desea editar.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de edición con los datos
+            actuales del producto o los errores de validación.
+        HttpResponseRedirect: Redirige al listado de productos a granel
+            cuando la actualización se realiza correctamente.
+
+    Notes:
+        - Requiere autenticación y el rol Producto a Granel.
+        - Utiliza get_object_or_404() para obtener el producto.
+        - Devuelve HTTP 404 si el producto solicitado no existe.
+        - Utiliza ProductoGranelForm para validar y actualizar los datos.
+        - Procesa archivos adjuntos mediante request.FILES.
+        - Actualiza el registro existente mediante instance=producto.
+        - Solo guarda los cambios cuando el formulario es válido.
+        - Muestra una notificación de éxito después de actualizar.
+        - No crea un nuevo producto ni elimina el existente.
+        - No modifica directamente los lotes asociados al producto.
+        - No utiliza una transacción atómica explícita.
     """
     producto = get_object_or_404(ProductoGranel, pk=pk)
     if request.method == 'POST':
@@ -1012,9 +1460,39 @@ def editar_producto_granel(request, pk):
 
 
 @login_required
+@requiere_roles("Producto a Granel")
 def eliminar_producto_granel(request, pk):
     """
-    Elimina lógicamente un producto a granel cambiando su estado a False.
+    Desactiva logicamente un producto a granel existente.
+    Obtienen el producto  correspondiente al identificador proporcionado
+    y modifica su campo estado a False, marcandolo como ianctivo
+    sin eliminar fisicamnete su registro de la base de datos.
+
+    Una vez guardado el cambio, muestra una notificacion de exito
+    y redirige al listado de productos a granel.
+    Args:
+        request (HttpRequest): Solicitud HTTP utilizada para ejecutar
+            la desactivación del producto.
+        pk (int): Identificador del producto a granel que se desea
+            desactivar.
+
+    Returns:
+        HttpResponseRedirect: Redirige al listado de productos a granel
+            después de guardar la desactivación.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene una restricción de roles específica.
+        - Utiliza get_object_or_404() para obtener el producto.
+        - Devuelve HTTP 404 si el producto solicitado no existe.
+        - Realiza una eliminación lógica mediante estado=False.
+        - Conserva el registro del producto en la base de datos.
+        - No elimina ni modifica directamente sus lotes asociados.
+        - No modifica las existencias del inventario.
+        - No comprueba si el producto ya estaba desactivado.
+        - Guarda el cambio mediante producto.save().
+        - Muestra una notificación de éxito al finalizar.
+        - No utiliza una transacción atómica explícita.
     """
     producto = get_object_or_404(ProductoGranel, pk=pk)
     producto.estado = False
@@ -1024,8 +1502,39 @@ def eliminar_producto_granel(request, pk):
 
 
 # CATEGORIAS DE PRODUCTOS--------------------------------------------------------------------------------
-
+@login_required
+@requiere_roles("Producto a Granel", "Recursos Humanos")
 def lista_categorias(request):
+    """
+    Muestra el listado de categorías de productos a granel.
+
+    Consulta las categorías registradas en el sistema y permite
+    filtrar su visualización según su estado. De forma predeterminada,
+    muestra únicamente las categorías activas, pero permite incluir
+    también las inactivas mediante el parámetro GET 'mostrar_todos'.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP que puede incluir
+            el parámetro GET 'mostrar_todos' para controlar
+            la visualización de categorías activas e inactivas.
+
+    Returns:
+        HttpResponse: Renderiza el listado de categorías con
+            los siguientes datos:
+            - categorias: Categorías obtenidas según el filtro aplicado.
+            - mostrar_todos: Indicador booleano que determina
+              si se incluyen las categorías inactivas.
+
+    Notes:
+        - Muestra únicamente categorías activas de forma predeterminada.
+        - Incluye categorías activas e inactivas cuando mostrar_todos=1.
+        - Utiliza CategoriaProducto.objects.all() para consultar
+          todas las categorías cuando se habilita el filtro.
+        - Utiliza estado=True para consultar solo categorías activas.
+        - No aplica un ordenamiento explícito a los resultados.
+        - No modifica ni elimina registros de categorías.
+        - Su función es exclusivamente consultar y mostrar información.
+    """
     mostrar_todos = request.GET.get('mostrar_todos') == '1'
 
     if mostrar_todos:
@@ -1036,8 +1545,43 @@ def lista_categorias(request):
     return render(request, 'ProductoGranel/categorias/lista.html',
                   {'categorias': categorias, 'mostrar_todos': mostrar_todos})
 
-
+@login_required
+@requiere_roles("Producto a Granel", "Recursos Humanos")
 def crear_categoria(request):
+    """
+    Permite registrar nuevas categorías de productos a granel.
+
+    Muestra un formulario para capturar la información de una nueva
+    categoría. Al recibir una solicitud POST, procesa los datos
+    enviados y los archivos adjuntos mediante CategoriaProductoForm.
+
+    Si el formulario es válido, guarda la nueva categoría en la
+    base de datos, muestra una notificación de éxito y redirige
+    al listado de categorías.
+
+    Si existen errores de validación, vuelve a mostrar el formulario
+    con los datos capturados para permitir su corrección.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que contiene
+            los datos y archivos necesarios para crear la categoría.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de creación de categorías
+            cuando se accede mediante GET o existen errores de validación.
+        HttpResponseRedirect: Redirige al listado de categorías cuando
+            el registro se completa correctamente.
+
+    Notes:
+        - Utiliza CategoriaProductoForm para validar los datos.
+        - Procesa archivos adjuntos mediante request.FILES.
+        - Solo guarda la categoría cuando el formulario es válido.
+        - Crea un nuevo registro mediante form.save().
+        - Muestra una notificación de éxito después del registro.
+        - No modifica ni elimina categorías existentes.
+        - No realiza modificaciones directas sobre productos o lotes.
+        - No utiliza una transacción atómica explícita.
+    """
     if request.method == 'POST':
         form = CategoriaProductoForm(request.POST, request.FILES)
         if form.is_valid():
@@ -1048,8 +1592,44 @@ def crear_categoria(request):
         form = CategoriaProductoForm()
     return render(request, 'ProductoGranel/categorias/crear.html', {'form': form})
 
-
+@login_required
+@requiere_roles("Producto a Granel", "Recursos Humanos")
 def editar_categoria(request, pk):
+    """
+    Permite consultar y editar una categoría de productos a granel.
+    Obtiene la categoría correspondiente al identificador proporcionado
+    y carga su información actual mediante CategoriaProductoForm.
+    Al recibir una solicitud POST, valida los datos y archivos adjuntos.
+    Si el formulario es válido, actualiza el registro existente, muestra
+    una notificación de éxito y redirige al listado de categorías.
+
+    Si existen errores de validación, vuelve a mostrar el formulario
+    con los datos enviados para permitir su corrección.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que contiene
+            los datos necesarios para editar la categoría.
+        pk (int): Identificador de la categoría que se desea modificar.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de edición con los datos
+            de la categoría o los errores de validación.
+        HttpResponseRedirect: Redirige al listado de categorías cuando
+            la actualización se completa correctamente.
+
+    Notes:
+        - Requiere autenticación y alguno de los roles
+          Producto a Granel o Recursos Humanos.
+        - Utiliza get_object_or_404() para obtener la categoría.
+        - Devuelve HTTP 404 si la categoría no existe.
+        - Valida los datos mediante CategoriaProductoForm.
+        - Procesa archivos adjuntos mediante request.FILES.
+        - Actualiza el registro existente mediante instance=categoria.
+        - Solo guarda los cambios cuando el formulario es válido.
+        - Muestra una notificación de éxito después de actualizar.
+        - No crea nuevas categorías ni elimina las existentes.
+        - No modifica directamente los productos asociados.
+    """
     categoria = get_object_or_404(CategoriaProducto, pk=pk)
     form = CategoriaProductoForm(request.POST or None, request.FILES or None, instance=categoria)
     if form.is_valid():
@@ -1058,8 +1638,40 @@ def editar_categoria(request, pk):
         return redirect('lista_categorias')
     return render(request, 'ProductoGranel/categorias/editar.html', {'form': form, 'categoria': categoria})
 
-
+@login_required
+@requiere_roles("Producto a Granel", "Recursos Humanos")
 def eliminar_categoria(request, pk):
+    """
+    Desactiva logicamente una categoria de productsoa granel.
+    Obtiene la categoria correspondiente al identificador proporcionado
+    y modifica su campo estado a False, marcandole como inactiva 
+    sin eliminar fisicamente su registro de la base de datos.
+
+    Una vez guardado el cambio, muestra una notificacion de exito 
+    y redirige al listado de categorias
+    Args:
+        request (HttpRequest): Solicitud HTTP utilizada para ejecutar
+            la desactivación de la categoría.
+        pk (int): Identificador de la categoría que se desea desactivar.
+
+    Returns:
+        HttpResponseRedirect: Redirige al listado de categorías
+            después de guardar la desactivación.
+
+    Notes:
+        - Requiere autenticación y alguno de los roles
+          Producto a Granel o Recursos Humanos.
+        - Utiliza get_object_or_404() para obtener la categoría.
+        - Devuelve HTTP 404 si la categoría solicitada no existe.
+        - Realiza una eliminación lógica mediante estado=False.
+        - Conserva el registro de la categoría en la base de datos.
+        - No elimina ni modifica directamente los productos asociados.
+        - No modifica las existencias ni los lotes del inventario.
+        - No comprueba si la categoría ya estaba desactivada.
+        - Guarda los cambios mediante categoria.save().
+        - Muestra una notificación de éxito al finalizar.
+        - No utiliza una transacción atómica explícita.
+    """
     categoria = get_object_or_404(CategoriaProducto, pk=pk)
     categoria.estado = False
     categoria.save()
@@ -1068,7 +1680,41 @@ def eliminar_categoria(request, pk):
 
 
 # ==========-------------------------------------------------------------------------PROVEEDORES DE PRODUCTO A GRANEL#
+@login_required
+@requiere_roles("Producto a Granel", "Recursos Humanos")
 def lista_proveedores(request):
+    """
+    Muestra el listado de proveedores de productos a granel.
+    Consulta los proveedores registrados en el sistema y permite 
+    filtrar su visualizacion segun su estado. De forma predeterminada,
+    muestra unicamente los proveedores activos, pero permite incluir
+    tambien los inactivos mediante el parametro GET 'mostrar_todos'.
+    Args:
+        request (HttpRequest): Solicitud HTTP que puede incluir
+            el parámetro GET 'mostrar_todos' para controlar
+            la visualización de proveedores activos e inactivos.
+
+    Returns:
+        HttpResponse: Renderiza el listado de proveedores con
+            los siguientes datos:
+            - proveedores: Registros obtenidos según el filtro aplicado.
+            - mostrar_todos: Indicador booleano que determina
+              si se incluyen los proveedores inactivos.
+
+    Notes:
+        - Requiere autenticación y alguno de los roles
+          Producto a Granel o Recursos Humanos.
+        - Muestra únicamente proveedores activos de forma predeterminada.
+        - Incluye proveedores activos e inactivos cuando mostrar_todos=1.
+        - Utiliza Proveedor.objects.all() para consultar todos
+          los proveedores cuando se habilita el filtro.
+        - Utiliza estado=True para consultar solo proveedores activos.
+        - No aplica un ordenamiento explícito a los resultados.
+        - No limita la cantidad de registros consultados.
+        - No modifica ni elimina registros de proveedores.
+        - No realiza modificaciones sobre productos o inventarios.
+        - Su función es exclusivamente consultar y mostrar información.
+    """
     mostrar_todos = request.GET.get('mostrar_todos') == '1'
 
     if mostrar_todos:
@@ -1079,8 +1725,44 @@ def lista_proveedores(request):
     return render(request, 'ProductoGranel/proveedores/lista.html',
                   {'proveedores': proveedores, 'mostrar_todos': mostrar_todos})
 
-
+@login_required
+@requiere_roles("Producto a Granel", "Recursos Humanos")
 def crear_proveedor(request):
+    """
+    Permite registrar nuevos proveedores de productso a granel.
+    Muestra un formulario para capturar la informacion de un nuevo
+    proveedor. Al recibir una solicitud POST, procesa y valida
+    los datos enviados mediante ProveedorForm.
+
+    Si el formulario es valido, guarda el nuevo proveedor en la 
+    base de datos, muestra una notificacion de exito y redirige 
+    al listado de proveedores.
+    Si existen errores de validadcion, vuelve a mostrar el formulario
+    con los datos capturados para permitir su correccion.
+    
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que contiene
+            los datos necesarios para registrar un proveedor.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de creación de proveedores
+            cuando se accede mediante GET o existen errores de validación.
+        HttpResponseRedirect: Redirige al listado de proveedores cuando
+            el registro se completa correctamente.
+
+    Notes:
+        - Requiere autenticación y alguno de los roles
+          Producto a Granel o Recursos Humanos.
+        - Utiliza ProveedorForm para validar los datos recibidos.
+        - Solo procesa el formulario cuando la solicitud es POST.
+        - Solo guarda el proveedor cuando el formulario es válido.
+        - Crea un nuevo registro mediante form.save().
+        - Muestra una notificación de éxito después del registro.
+        - No modifica ni elimina proveedores existentes.
+        - No modifica directamente productos, lotes ni existencias.
+        - No procesa archivos adjuntos mediante request.FILES.
+        - No utiliza una transacción atómica explícita.
+    """
     if request.method == 'POST':
         form = ProveedorForm(request.POST)
         if form.is_valid():
@@ -1091,8 +1773,47 @@ def crear_proveedor(request):
         form = ProveedorForm()
     return render(request, 'ProductoGranel/proveedores/crear.html', {'form': form})
 
-
+@login_required
+@requiere_roles("Producto a Granel", "Recursos Humanos")
 def editar_proveedor(request, pk):
+    """
+    Permite consultar y editar la información de un proveedor existente.
+
+    Obtiene el proveedor correspondiente al identificador proporcionado
+    y carga su información actual mediante ProveedorForm.
+
+    Al recibir una solicitud POST, valida los datos enviados y, si el
+    formulario es válido, actualiza el registro existente, muestra
+    una notificación de éxito y redirige al listado de proveedores.
+
+    Si existen errores de validación, vuelve a mostrar el formulario
+    con los datos capturados para permitir su corrección.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que contiene
+            los datos necesarios para editar el proveedor.
+        pk (int): Identificador del proveedor que se desea modificar.
+
+    Returns:
+        HttpResponse: Renderiza el formulario de edición con los datos
+            actuales del proveedor o los errores de validación.
+        HttpResponseRedirect: Redirige al listado de proveedores cuando
+            la actualización se completa correctamente.
+
+    Notes:
+        - Requiere autenticación y alguno de los roles
+          Producto a Granel o Recursos Humanos.
+        - Utiliza get_object_or_404() para obtener el proveedor.
+        - Devuelve HTTP 404 si el proveedor solicitado no existe.
+        - Utiliza ProveedorForm para validar los datos recibidos.
+        - Actualiza el registro existente mediante instance=proveedor.
+        - Solo guarda los cambios cuando el formulario es válido.
+        - Muestra una notificación de éxito después de actualizar.
+        - No crea nuevos proveedores ni elimina los existentes.
+        - No modifica directamente productos, lotes ni existencias.
+        - No procesa archivos adjuntos mediante request.FILES.
+        - No utiliza una transacción atómica explícita.
+    """
     proveedor = get_object_or_404(Proveedor, pk=pk)
     form = ProveedorForm(request.POST or None, instance=proveedor)
     if form.is_valid():
@@ -1101,7 +1822,8 @@ def editar_proveedor(request, pk):
         return redirect('lista_proveedores')
     return render(request, 'ProductoGranel/proveedores/editar.html', {'form': form, 'proveedor': proveedor})
 
-
+@login_required
+@requiere_roles("Producto a Granel", "Recursos Humanos")
 def eliminar_proveedor(request, pk):
     proveedor = get_object_or_404(Proveedor, pk=pk)
     proveedor.estado = False
@@ -1112,12 +1834,8 @@ def eliminar_proveedor(request, pk):
 
 # ''''''''''''''''''''''''''''''''''''''''''''PARA EL DAHBOAR
 
-from datetime import timedelta
-from django.utils.timezone import now
-from django.db.models.functions import TruncDate
-from django.http import JsonResponse
 
-
+@login_required
 def entradas_salidas_por_dia(request):
     hoy = now().date()
     hace_7_dias = hoy - timedelta(days=6)
@@ -1156,7 +1874,7 @@ def entradas_salidas_por_dia(request):
         'salidas': data_salidas,
     })
 
-
+@login_required
 def top_productos_mas_utilizados(request):
     hoy = now().date()
     hace_7_dias = hoy - timedelta(days=7)
@@ -1181,9 +1899,9 @@ def top_productos_mas_utilizados(request):
     })
 
 
-from django.db.models import F, Sum, DecimalField, ExpressionWrapper
 
 
+@login_required
 def indicadores_dashboard(request):
     productos_activos = ProductoGranel.objects.filter(estado=True)
 
@@ -1255,7 +1973,7 @@ def recursos_humanos_json(request):
         'sin_stock': serialize(sin_qs),
     }, json_dumps_params={'ensure_ascii': False})
 
-
+@login_required
 def lista_productos_granel(request):
     # Filtra los productos cuyo estado es True
     productos = ProductoGranel.objects.filter(estado=True)
@@ -1263,7 +1981,7 @@ def lista_productos_granel(request):
 
 
 # Lista de pedidos el dia de Hoy
-from django.views.decorators.http import require_GET
+
 
 
 @login_required
