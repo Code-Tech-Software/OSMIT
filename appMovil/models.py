@@ -183,6 +183,7 @@ class DevolucionDetalle(models.Model):
     producto_variacion = models.ForeignKey(ProductoVariacion, on_delete=models.CASCADE)
     cantidad = models.DecimalField(max_digits=10, decimal_places=2)
     precio_unitario = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    cambio_por_dinero = models.BooleanField(default=False)
 
     @property
     def subtotal(self):
@@ -323,6 +324,7 @@ class CancelacionDevolucionDetalle(models.Model):
     nombre_producto = models.CharField(max_length=255)
     cantidad = models.DecimalField(max_digits=10, decimal_places=2)
     precio_unitario = models.DecimalField(max_digits=10, decimal_places=2)
+    cambio_por_dinero = models.BooleanField(default=False)
 
     def __str__(self):
         return f"{self.nombre_producto} - {self.cantidad}"
@@ -365,6 +367,7 @@ class RotacionDetalle(models.Model):
     nombre_producto = models.CharField(max_length=255)
     cantidad = models.DecimalField(max_digits=12, decimal_places=2)
     precio_unitario = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    cambio_por_dinero = models.BooleanField(default=False)
 
     @property
     def subtotal(self):
@@ -417,6 +420,7 @@ class CancelacionRotacionDetalle(models.Model):
     cantidad = models.FloatField()
     precio_unitario = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     tipo_movimiento = models.CharField(max_length=20, choices=[("RECIBIDO", "Producto recibido"), ("ENTREGADO", "Producto entregado")])
+    cambio_por_dinero = models.BooleanField(default=False)
 
     def __str__(self):
         return f"{self.nombre_producto} - {self.tipo_movimiento} - {self.cantidad}"

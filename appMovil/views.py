@@ -98,6 +98,17 @@ from django.shortcuts import get_object_or_404
 from django.template.loader import get_template
 from xhtml2pdf import pisa
 
+import csv
+from django.shortcuts import render, redirect
+from django.contrib import messages
+from django.db import transaction
+from .models import  ProductoVariacion
+import csv
+import io
+from django.shortcuts import render, redirect
+from django.contrib import messages
+from .models import Cliente, Ruta
+from .forms import CargarCSVForm
 
 # Create your views here.
 
@@ -1746,7 +1757,8 @@ def sync_devoluciones(request):
                 devolucion_uuid=det['devolucion_uuid'],
                 producto_variacion_id=det['producto_variacion_id'],
                 cantidad=det['cantidad'],
-                precio_unitario=det.get('precio_unitario', 0)
+                precio_unitario=det.get('precio_unitario', 0),
+                cambio_por_dinero=det.get('cambio_por_dinero',False)
             )
 
         # =========================
@@ -2086,7 +2098,8 @@ def sync_cancelaciones_devoluciones(request):
                 producto_variacion=producto_variacion,
                 nombre_producto=detalle['nombre_producto'],
                 cantidad=detalle['cantidad'],
-                precio_unitario=detalle.get('precio_unitario', 0)
+                precio_unitario=detalle.get('precio_unitario', 0),
+                cambio_por_dinero=detalle.get('cambio_por_dinero',False)
             )
 
         for sustitucion in sustituciones:
@@ -2281,7 +2294,8 @@ def sync_rotaciones(request):
                     'producto_variacion_id': item['producto_variacion_id'],
                     'nombre_producto': item['nombre_producto'],
                     'cantidad': convertir_decimal(item['cantidad']),
-                    'precio_unitario': convertir_decimal(item.get('precio_unitario', 0))
+                    'precio_unitario': convertir_decimal(item.get('precio_unitario', 0)),
+                    'cambio_por_dinero': item.get('cambio_por_dinero', False)
                 }
             )
 
@@ -2471,7 +2485,8 @@ def sync_cancelaciones_rotaciones(request):
                 nombre_producto=d['nombre_producto'],
                 cantidad=cantidad,
                 precio_unitario=precio,
-                tipo_movimiento=d['tipo_movimiento']
+                tipo_movimiento=d['tipo_movimiento'],
+                cambio_por_dinero=d.get('cambio_por_dinero', False)
             )
 
         return Response({
@@ -2625,36 +2640,181 @@ class DetalleDevolucionView(DetailView):
     context_object_name = 'devolucion'
 
     def get_queryset(self):
-        """
-        Obtiene las devoluciones con sus relaciones y totales calculados.
-
-        Utiliza select_related para cargar el cliente, usuario y minibodega,
-        y prefetch_related para optimizar las consultas de los productos
-        devueltos, sustituciones y sus respectivas presentaciones.
-
-        Calcula el importe total de cada devolución mediante la suma
-        de las cantidades multiplicadas por sus precios unitarios.
-
-        Returns:
-            QuerySet: Conjunto de devoluciones con sus relaciones precargadas
-                y el campo calculado 'total', correspondiente al valor de
-                los productos devueltos.
-        """
+        """Obtiene la devolución con sus productos, sustituciones y modalidades de cambio."""
         return super().get_queryset().select_related(
-            'cliente',
-            'usuario',
-            'mini_bodega'
+            'cliente', 'usuario', 'mini_bodega'
         ).prefetch_related(
             'devoluciondetalle_set__producto_variacion__presentacion',
-            'devolucionsustitucion_set__producto_sustituto__presentacion'
+            'devoluciondetalle_set__devolucionsustitucion_set',
+            'devolucionsustitucion_set__producto_sustituto__presentacion',
+            'devolucionsustitucion_set__devolucion_detalle__producto_variacion__presentacion'
         ).annotate(
             total=Sum(
-                F('devoluciondetalle__cantidad') *
-                F('devoluciondetalle__precio_unitario'),
-                output_field=FloatField()
+                F('devoluciondetalle__cantidad') * F('devoluciondetalle__precio_unitario'),
+                output_field=DecimalField(max_digits=18, decimal_places=2)
+            ),
+            tiene_cambio_producto=Exists(
+                DevolucionSustitucion.objects.filter(devolucion=OuterRef('pk'))
+            ),
+            tiene_cambio_dinero=Exists(
+                DevolucionDetalle.objects.filter(devolucion=OuterRef('pk'), cambio_por_dinero=True)
             )
         )
 
+@method_decorator(login_required, name='dispatch')
+@method_decorator(requiere_roles("Producto Terminado", "Recursos Humanos"), name='dispatch')
+class DetalleRotacionView(DetailView):
+    """
+    Muestra el detalle de una rotación de productos registrada en el sistema.
+
+    Presenta la información del cliente, repartidor y minibodega, junto
+    con los productos recibidos y entregados durante la operación.
+
+    Calcula los valores monetarios de ambos grupos de productos y permite
+    regresar al resumen de operaciones conservando los filtros de consulta.
+
+    El acceso está restringido a usuarios autenticados con los roles
+    Producto Terminado o Recursos Humanos.
+    """
+    model = Rotacion
+    template_name = 'appMovil/rotaciones/detalle_rotacion.html'
+    context_object_name = 'rotacion'
+
+    def get_queryset(self):
+        """
+        Obtiene las rotaciones con sus relaciones precargadas.
+
+        Utiliza select_related para cargar el cliente, usuario y minibodega,
+        y prefetch_related para obtener los detalles y sustituciones asociados,
+        reduciendo las consultas adicionales a la base de datos.
+
+        También precarga las sustituciones de cada detalle para identificar
+        individualmente los cambios por producto y dinero.
+
+        Returns:
+            QuerySet: Conjunto de rotaciones con sus relaciones precargadas.
+        """
+        return Rotacion.objects.select_related(
+            'cliente', 'usuario', 'mini_bodega'
+        ).prefetch_related(
+            'rotaciondetalle_set__rotacionsustitucion_set',
+            'rotacionsustitucion_set'
+        )
+
+    def get_context_data(self, **kwargs):
+        """
+        Agrega al contexto los productos y cálculos económicos de la rotación.
+
+        Obtiene los detalles de los productos recibidos y las sustituciones
+        entregadas. Calcula el valor total de cada grupo multiplicando
+        las cantidades por sus respectivos precios unitarios.
+
+        También genera la URL de regreso al resumen de operaciones,
+        conservando los filtros de fecha y repartidor.
+
+        Identifica las modalidades de cambio por producto, dinero o mixto,
+        tanto para la operación completa como para cada producto recibido.
+
+        Args:
+            **kwargs: Argumentos adicionales proporcionados por DetailView.
+
+        Returns:
+            dict: Contexto de la plantilla con los siguientes valores:
+                - detalles_rotacion: Productos recibidos en la rotación.
+                - sustituciones_rotacion: Productos entregados como sustitución.
+                - total_devuelto: Valor monetario de los productos recibidos.
+                - total_entregado: Valor monetario de los productos entregados.
+                - url_regreso: URL del resumen con los filtros correspondientes.
+                - detalles_dinero: Productos marcados para cambio por dinero.
+                - total_cambio_dinero: Valor de los productos marcados para dinero.
+                - tiene_cambio_producto: Indica si existen sustituciones.
+                - tiene_cambio_dinero: Indica si existen cambios por dinero.
+                - modalidad_cambio: Modalidad general de la rotación.
+        """
+        context = super().get_context_data(**kwargs)
+        rotacion = self.object
+        detalles = list(rotacion.rotaciondetalle_set.all())
+        sustituciones = list(rotacion.rotacionsustitucion_set.all())
+        cero = Decimal('0.00')
+
+        total_devuelto = sum((d.cantidad * d.precio_unitario for d in detalles), cero)
+        total_entregado = sum((s.cantidad * s.precio_unitario for s in sustituciones), cero)
+
+        detalles_dinero = [d for d in detalles if d.cambio_por_dinero]
+        total_cambio_dinero = sum((d.cantidad * d.precio_unitario for d in detalles_dinero), cero)
+
+        tiene_cambio_producto = bool(sustituciones)
+        tiene_cambio_dinero = bool(detalles_dinero)
+
+        if tiene_cambio_producto and tiene_cambio_dinero:
+            modalidad_cambio = 'MIXTO'
+        elif tiene_cambio_dinero:
+            modalidad_cambio = 'DINERO'
+        elif tiene_cambio_producto:
+            modalidad_cambio = 'PRODUCTO'
+        else:
+            modalidad_cambio = 'SIN_CAMBIO'
+
+        for detalle in detalles:
+            sustituciones_detalle = list(detalle.rotacionsustitucion_set.all())
+            tiene_sustitucion = bool(sustituciones_detalle)
+
+            if detalle.cambio_por_dinero and tiene_sustitucion:
+                detalle.modalidad_cambio = 'MIXTO'
+            elif detalle.cambio_por_dinero:
+                detalle.modalidad_cambio = 'DINERO'
+            elif tiene_sustitucion:
+                detalle.modalidad_cambio = 'PRODUCTO'
+            else:
+                detalle.modalidad_cambio = 'SIN_CAMBIO'
+
+        context.update(
+            detalles_rotacion=detalles,
+            sustituciones_rotacion=sustituciones,
+            detalles_dinero=detalles_dinero,
+            total_devuelto=total_devuelto,
+            total_entregado=total_entregado,
+            total_cambio_dinero=total_cambio_dinero,
+            tiene_cambio_producto=tiene_cambio_producto,
+            tiene_cambio_dinero=tiene_cambio_dinero,
+            modalidad_cambio=modalidad_cambio,
+            url_regreso=self.obtener_url_regreso(rotacion)
+        )
+        return context
+
+    def obtener_url_regreso(self, rotacion):
+        """
+        Genera la URL de regreso al resumen de operaciones.
+
+        Recupera los filtros de fecha y repartidor de los parámetros GET.
+        Si no se proporciona una fecha, utiliza la fecha local de la rotación.
+        Incluye el repartidor únicamente cuando su identificador es numérico.
+
+        Args:
+            rotacion (Rotacion): Instancia de la rotación consultada.
+
+        Returns:
+            str: URL del resumen de operaciones con los filtros aplicados.
+
+        Ejemplo de resultado:
+            /resumen-operaciones/?fecha=2026-10-03&repartidor=3
+
+        Notes:
+            - Conserva la fecha seleccionada cuando está disponible.
+            - Utiliza la fecha de la rotación como valor predeterminado.
+            - Omite el filtro de repartidor si no contiene únicamente dígitos.
+        """
+        from django.urls import reverse
+        from urllib.parse import urlencode
+
+        fecha = self.request.GET.get('fecha') or timezone.localtime(rotacion.fecha).date().isoformat()
+        repartidor = self.request.GET.get('repartidor', '')
+        parametros = {'fecha': fecha}
+
+        if repartidor.isdigit():
+            parametros['repartidor'] = repartidor
+
+        return f"{reverse('resumen_operaciones')}?{urlencode(parametros)}"
 
 
 @method_decorator(login_required, name='dispatch')
@@ -2822,9 +2982,8 @@ class ResumenOperacionesView(TemplateView):
 
         devoluciones = devoluciones.annotate(
             total=Sum(valor_detalle),
-            tiene_cambio_producto=Exists(
-                DevolucionSustitucion.objects.filter(devolucion=OuterRef('pk'))
-            )
+            tiene_cambio_producto=Exists(DevolucionSustitucion.objects.filter(devolucion=OuterRef('pk'))),
+            tiene_cambio_dinero=Exists(DevolucionDetalle.objects.filter(devolucion=OuterRef('pk'), cambio_por_dinero=True))
         )
 
         # NUEVO: TOTAL MONETARIO DE PRODUCTOS DEVUELTOS
@@ -2853,7 +3012,9 @@ class ResumenOperacionesView(TemplateView):
         )
 
         rotaciones = rotaciones.annotate(
-            total=Sum(valor_rotacion)
+            total=Sum(valor_rotacion),
+            tiene_cambio_producto=Exists(RotacionSustitucion.objects.filter(rotacion=OuterRef('pk'))),
+            tiene_cambio_dinero=Exists(RotacionDetalle.objects.filter(rotacion=OuterRef('pk'), cambio_por_dinero=True))
         )
 
         # =========================================================
@@ -2907,122 +3068,11 @@ class ResumenOperacionesView(TemplateView):
         return context
 
 
-@method_decorator(login_required, name='dispatch')
-@method_decorator(requiere_roles("Producto Terminado", "Recursos Humanos"), name='dispatch')
-class DetalleRotacionView(DetailView):
-    """
-    Muestra el detalle de una rotación de productos registrada en el sistema.
 
-    Presenta la información del cliente, repartidor y minibodega, junto
-    con los productos recibidos y entregados durante la operación.
-
-    Calcula los valores monetarios de ambos grupos de productos y permite
-    regresar al resumen de operaciones conservando los filtros de consulta.
-
-    El acceso está restringido a usuarios autenticados con los roles
-    Producto Terminado o Recursos Humanos.
-    """
-    model = Rotacion
-    template_name = 'appMovil/rotaciones/detalle_rotacion.html'
-    context_object_name = 'rotacion'
-
-    def get_queryset(self):
-        """
-        Obtiene las rotaciones con sus relaciones precargadas.
-
-        Utiliza select_related para cargar el cliente, usuario y minibodega,
-        y prefetch_related para obtener los detalles y sustituciones asociados,
-        reduciendo las consultas adicionales a la base de datos.
-
-        Returns:
-            QuerySet: Conjunto de rotaciones con sus relaciones precargadas.
-        """
-        return Rotacion.objects.select_related('cliente', 'usuario', 'mini_bodega').prefetch_related(
-            'rotaciondetalle_set', 'rotacionsustitucion_set'
-        )
-
-    def get_context_data(self, **kwargs):
-        """
-        Agrega al contexto los productos y cálculos económicos de la rotación.
-
-        Obtiene los detalles de los productos recibidos y las sustituciones
-        entregadas. Calcula el valor total de cada grupo multiplicando
-        las cantidades por sus respectivos precios unitarios.
-
-        También genera la URL de regreso al resumen de operaciones,
-        conservando los filtros de fecha y repartidor.
-
-        Args:
-            **kwargs: Argumentos adicionales proporcionados por DetailView.
-
-        Returns:
-            dict: Contexto de la plantilla con los siguientes valores:
-                - detalles_rotacion: Productos recibidos en la rotación.
-                - sustituciones_rotacion: Productos entregados como sustitución.
-                - total_devuelto: Valor monetario de los productos recibidos.
-                - total_entregado: Valor monetario de los productos entregados.
-                - url_regreso: URL del resumen con los filtros correspondientes.
-        """
-        context = super().get_context_data(**kwargs)
-        rotacion = self.object
-        detalles = list(rotacion.rotaciondetalle_set.all())
-        sustituciones = list(rotacion.rotacionsustitucion_set.all())
-        cero = Decimal('0.00')
-
-        total_devuelto = sum((d.cantidad * d.precio_unitario for d in detalles), cero)
-        total_entregado = sum((s.cantidad * s.precio_unitario for s in sustituciones), cero)
-
-        context.update(
-            detalles_rotacion=detalles,
-            sustituciones_rotacion=sustituciones,
-            total_devuelto=total_devuelto,
-            total_entregado=total_entregado,
-            url_regreso=self.obtener_url_regreso(rotacion)
-        )
-        return context
-
-    def obtener_url_regreso(self, rotacion):
-        """
-        Genera la URL de regreso al resumen de operaciones.
-
-        Recupera los filtros de fecha y repartidor de los parámetros GET.
-        Si no se proporciona una fecha, utiliza la fecha local de la rotación.
-        Incluye el repartidor únicamente cuando su identificador es numérico.
-
-        Args:
-            rotacion (Rotacion): Instancia de la rotación consultada.
-
-        Returns:
-            str: URL del resumen de operaciones con los filtros aplicados.
-
-        Ejemplo de resultado:
-            /resumen-operaciones/?fecha=2026-10-03&repartidor=3
-
-        Notes:
-            - Conserva la fecha seleccionada cuando está disponible.
-            - Utiliza la fecha de la rotación como valor predeterminado.
-            - Omite el filtro de repartidor si no contiene únicamente dígitos.
-        """
-        from django.urls import reverse
-        from urllib.parse import urlencode
-
-        fecha = self.request.GET.get('fecha') or timezone.localtime(rotacion.fecha).date().isoformat()
-        repartidor = self.request.GET.get('repartidor', '')
-        parametros = {'fecha': fecha}
-
-        if repartidor.isdigit():
-            parametros['repartidor'] = repartidor
-
-        return f"{reverse('resumen_operaciones')}?{urlencode(parametros)}"
 
 #CARGAR COSAS#
 
-import csv
-import io
-from django.shortcuts import render, redirect
-from django.contrib import messages
-from .models import Cliente, Ruta
-from .forms import CargarCSVForm
+
 
 def visitas_coinciden(frecuencia_a, semana_a, frecuencia_b, semana_b):
     """
@@ -4022,10 +4072,42 @@ def ajustar_inventario_minibodega(request, corte_id):
     return render(request, 'appMovil/cortes/ajuste_inventario.html', context)
 
 
+
+
+
+
+
 @login_required
 @requiere_roles("Producto Terminado", "Recursos Humanos")
 def pdf_corte_minibodega(request, corte_id):
-    """Genera el corte de MiniBodega en cuatro columnas horizontales."""
+    """
+    Genera el PDF del corte de inventario de una MiniBodega.
+
+    Consulta las cantidades reales registradas en el corte y ordena
+    primero los productos A y después los B, respetando los IDs
+    establecidos en sus respectivos catálogos.
+
+    Presenta los productos en una sola tabla de dos pares de columnas
+    (Producto y Cantidad), distribuyendo consecutivamente los registros
+    entre ambos lados, sin separar los tipos A y B.
+
+    Distingue visualmente los productos mediante fondos blanco y gris,
+    adecuados para impresión monocromática. Conserva el cálculo del
+    valor monetario total del inventario y la firma del repartidor.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP autenticada.
+        corte_id (int): Identificador del corte de inventario.
+
+    Returns:
+        HttpResponse: PDF del corte en formato carta horizontal.
+
+    Notes:
+        - Solo incluye productos definidos en PRODUCTOS_A y PRODUCTOS_B.
+        - Las cantidades corresponden al stock real del corte.
+        - El valor total utiliza el precio de cada variación.
+        - No agrupa productos ni muestra subtotales por precio.
+    """
     corte = get_object_or_404(
         CorteInventarioMiniBodega.objects.select_related("mini_bodega__ruta", "mini_bodega__usuario"),
         id=corte_id
@@ -4050,7 +4132,7 @@ def pdf_corte_minibodega(request, corte_id):
 
     orden_a = {producto_id: i for i, producto_id in enumerate(PRODUCTOS_A)}
     orden_b = {producto_id: i for i, producto_id in enumerate(PRODUCTOS_B)}
-    agrupados = {"A": defaultdict(list), "B": defaultdict(list)}
+    productos = []
     total_inventario = Decimal("0.00")
 
     for detalle in detalles:
@@ -4058,81 +4140,45 @@ def pdf_corte_minibodega(request, corte_id):
         producto_id = variacion.producto_id
 
         if producto_id in orden_a:
-            tipo, orden = "A", orden_a[producto_id]
+            orden, tipo = (0, orden_a[producto_id]), "A"
         elif producto_id in orden_b:
-            tipo, orden = "B", orden_b[producto_id]
+            orden, tipo = (1, orden_b[producto_id]), "B"
         else:
             continue
 
-        precio, cantidad = variacion.precio, detalle.stock_real
-        agrupados[tipo][precio].append({
+        cantidad = detalle.stock_real
+        productos.append({
             "nombre": variacion.producto.nombre,
             "presentacion": variacion.presentacion.nombre,
             "cantidad": cantidad,
-            "orden": orden
+            "orden": orden,
+            "tipo": tipo
         })
-        total_inventario += precio * cantidad
+        total_inventario += variacion.precio * cantidad
 
-    # Ordenar los productos dentro de cada precio.
-    grupos_a = []
-    grupos_b = []
+    # Ordenar primero A y después B, sin agrupar por precios.
+    productos.sort(key=lambda p: (p["orden"], p["presentacion"]))
 
-    for tipo, destino in [("A", grupos_a), ("B", grupos_b)]:
-        for precio, productos in sorted(agrupados[tipo].items()):
-            productos.sort(key=lambda p: (p["orden"], p["presentacion"]))
-            subtotal = sum((precio * p["cantidad"] for p in productos), Decimal("0.00"))
-            destino.append({
-                "precio": precio,
-                "productos": productos,
-                "subtotal": subtotal
-            })
+    # Dividir los productos en dos mitades consecutivas.
+    mitad = (len(productos) + 1) // 2
+    izquierda = productos[:mitad]
+    derecha = productos[mitad:]
 
-    # Dividir Productos A en tres columnas, equilibrando el número de filas.
-    total_filas_a = sum(len(g["productos"]) + 2 for g in grupos_a)
-    capacidad = max(1, (total_filas_a + 2) // 3)
-    columnas_a = [[] for _ in range(3)]
-    columna_actual = 0
-    filas_actuales = 0
-
-    for grupo in grupos_a:
-        pendientes = list(grupo["productos"])
-
-        while pendientes:
-            if columna_actual < 2 and filas_actuales >= capacidad:
-                columna_actual += 1
-                filas_actuales = 0
-
-            espacio = capacidad - filas_actuales
-            if columna_actual < 2 and espacio < 3:
-                columna_actual += 1
-                filas_actuales = 0
-                espacio = capacidad
-
-            cantidad_bloque = max(1, espacio - 2) if columna_actual < 2 else len(pendientes)
-            bloque = pendientes[:cantidad_bloque]
-            pendientes = pendientes[cantidad_bloque:]
-
-            subtotal = sum((grupo["precio"] * p["cantidad"] for p in bloque), Decimal("0.00"))
-            columnas_a[columna_actual].append({
-                "precio": grupo["precio"],
-                "productos": bloque,
-                "subtotal": subtotal
-            })
-            filas_actuales += len(bloque) + 2
-
-    columnas = [
-        {"titulo": "PRODUCTOS A - 1", "grupos": columnas_a[0]},
-        {"titulo": "PRODUCTOS A - 2", "grupos": columnas_a[1]},
-        {"titulo": "PRODUCTOS A - 3", "grupos": columnas_a[2]},
-        {"titulo": "PRODUCTOS B", "grupos": grupos_b}
+    # Construir las filas de la tabla única.
+    filas = [
+        {
+            "izquierda": izquierda[i],
+            "derecha": derecha[i] if i < len(derecha) else None
+        }
+        for i in range(len(izquierda))
     ]
 
     context = {
         "corte": corte,
-        "columnas": columnas,
+        "filas": filas,
         "total_inventario": total_inventario,
         "repartidor": corte.mini_bodega.usuario,
-        "tamano_letra": 9
+        "tamano_letra": 10
     }
 
     response = HttpResponse(content_type="application/pdf")
@@ -4143,6 +4189,9 @@ def pdf_corte_minibodega(request, corte_id):
     if resultado.err:
         return HttpResponse("Ocurrió un error al generar el PDF.", status=500)
     return response
+
+
+
 
 
 

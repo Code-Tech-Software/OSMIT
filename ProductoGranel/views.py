@@ -1825,6 +1825,40 @@ def editar_proveedor(request, pk):
 @login_required
 @requiere_roles("Producto a Granel", "Recursos Humanos")
 def eliminar_proveedor(request, pk):
+    """
+    Desactiva logicamnete un proveedor existente.
+
+    Obtiene el proveedor correspondiente al identificador proporcionado
+    y modifica su campo esta a false, marcandolo como inactivo
+    sin elimiar fiscamnete su registro de la base de datos.
+
+    una vez guardado el cambio muerstra una notificacion de exito y redirige al lsitado de proveedores.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP utilizada para ejecutar
+            la desactivación del proveedor.
+        pk (int): Identificador del proveedor que se desea desactivar.
+
+    Returns:
+        HttpResponseRedirect: Redirige al listado de proveedores
+            después de guardar la desactivación.
+
+    Notes:
+        - Requiere autenticación y alguno de los roles
+          Producto a Granel o Recursos Humanos.
+        - Utiliza get_object_or_404() para obtener el proveedor.
+        - Devuelve HTTP 404 si el proveedor solicitado no existe.
+        - Realiza una eliminación lógica mediante estado=False.
+        - Conserva el registro del proveedor en la base de datos.
+        - No elimina ni modifica directamente los productos asociados.
+        - No modifica las existencias ni los lotes del inventario.
+        - No comprueba si el proveedor ya estaba desactivado.
+        - Guarda los cambios mediante proveedor.save().
+        - Muestra una notificación de éxito al finalizar.
+        - No restringe explícitamente el método HTTP de la solicitud.
+        - No utiliza una transacción atómica explícita.
+
+    """
     proveedor = get_object_or_404(Proveedor, pk=pk)
     proveedor.estado = False
     proveedor.save()
@@ -1837,6 +1871,43 @@ def eliminar_proveedor(request, pk):
 
 @login_required
 def entradas_salidas_por_dia(request):
+    """
+    Obtiene las cantidades de entradas y salidas de productos a granel
+    correspondientes a los ultimos 7 dias.
+    Genera un intervalo de siete dias, incluyendo la fecha actual,
+    y conuslta los detalles de entradas y salidas registradas durante
+    dicho periodo.
+    Agrupa los moviminetos por fecha mediante  TrunDate y calcula 
+    la cantidad total de productos ingresados y retirados cada dia 
+    mediante la funcion de agregacion Sum.
+    Convierte los resultados a los valores numericos de tipo float y 
+    asigna cero a los dias que no presentan moviminetos, garantizando
+    que ambas series contengan siete valores en orden cronologico.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP utilizada para consultar
+            los movimientos de inventario de los últimos siete días.
+
+    Returns:
+        JsonResponse: Respuesta JSON con los siguientes datos:
+            - labels: Fechas del periodo en formato DD/MM.
+            - entradas: Cantidades totales ingresadas por día.
+            - salidas: Cantidades totales retiradas por día.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Considera los últimos siete días, incluyendo el día actual.
+        - Consulta los modelos DetalleEntradaGranel y DetalleSalidaGranel.
+        - Agrupa los movimientos por fecha mediante TruncDate.
+        - Suma las cantidades registradas mediante Sum.
+        - Convierte los totales obtenidos a valores de tipo float.
+        - Asigna cero a los días sin movimientos.
+        - No distingue entre productos, categorías o unidades de medida.
+        - No considera las devoluciones como movimientos de entrada.
+        - Proporciona datos para la generación de gráficas del dashboard.
+        - No modifica registros ni existencias del inventario.
+    """
     hoy = now().date()
     hace_7_dias = hoy - timedelta(days=6)
     dias = [hace_7_dias + timedelta(days=i) for i in range(7)]
@@ -1876,6 +1947,40 @@ def entradas_salidas_por_dia(request):
 
 @login_required
 def top_productos_mas_utilizados(request):
+    """
+    Obtienelos cinco productos a granel con mayor cantidad de salidas
+    durante el peridod de consulta.
+    Consulta los detalles de las salidas registradas desde siete dias 
+    antes de la fecha actual hasta el dia de hoy, considerando
+    unicamnente los productos que se encuantran activos.
+    Agrupa los movimientos por nombre del producto y calcula la 
+    cantidad total retirada mediante la funcion de agregacion Sum.
+    Ordena los resultados de mayor a menor cantidad y limita 
+    la consulta a los primeros cinco productos.
+    Args:
+        request (HttpRequest): Solicitud HTTP utilizada para consultar
+            los productos con mayor cantidad de salidas.
+
+    Returns:
+        JsonResponse: Respuesta JSON con los siguientes datos:
+            - labels: Nombres de los productos con mayores salidas.
+            - data: Cantidades totales retiradas de cada producto,
+              representadas mediante valores de tipo float.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Considera únicamente productos a granel activos.
+        - Consulta los movimientos del modelo DetalleSalidaGranel.
+        - Agrupa los resultados por nombre del producto.
+        - Calcula las cantidades totales mediante Sum.
+        - Ordena los productos por cantidad de salidas descendente.
+        - Devuelve un máximo de cinco productos.
+        - No distingue entre unidades de medida.
+        - No descuenta las devoluciones de las cantidades retiradas.
+        - Proporciona datos para la generación de gráficas del dashboard.
+        - No modifica registros, lotes ni existencias del inventario.
+    """
     hoy = now().date()
     hace_7_dias = hoy - timedelta(days=7)
 
@@ -1903,6 +2008,51 @@ def top_productos_mas_utilizados(request):
 
 @login_required
 def indicadores_dashboard(request):
+    """
+    Obtiene los indicadores generales del dasboard de productos a granel.
+
+    Fonsulta los productos activos para calcular la cantidad total
+    de productos registrados, los productos con existencia iguales
+    o inferiores al stock minimo y aquellos que no tienen existencias.
+    Tambi9en contabiliza los pedidos de produccion pendientes dentro
+    de los ultimos 100 pedidos registrados, ordenados por identificador
+    descendente.
+    Calcula el valor monetario total del inventario multiplicando
+    las existencias actuales de cada producto activo por su costo
+    unitario y sumando los resultados obtenidos
+    Args:
+        request (HttpRequest): Solicitud HTTP utilizada para consultar
+            los indicadores generales del inventario a granel.
+
+    Returns:
+        JsonResponse: Respuesta JSON con los siguientes indicadores:
+            - total_productos: Cantidad total de productos activos.
+            - productos_bajo_min: Cantidad de productos con stock
+              positivo e igual o inferior al stock mínimo.
+            - productos_sin_stock: Cantidad de productos con stock cero.
+            - pedidos_pendientes: Cantidad de pedidos pendientes
+              dentro de los últimos 100 pedidos registrados.
+            - valor_total_stock: Valor monetario total de las
+              existencias de los productos activos.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Considera únicamente productos a granel activos.
+        - Incluye productos cuyo stock es igual al stock mínimo.
+        - Excluye los productos sin existencias del indicador bajo mínimo.
+        - Utiliza expresiones F() para comparar campos del modelo.
+        - Limita la consulta de pedidos a los últimos 100 identificadores.
+        - Utiliza ExpressionWrapper y DecimalField para calcular
+          el valor monetario de las existencias.
+        - Calcula el valor total del inventario mediante Sum.
+        - Devuelve cero cuando no existe un valor total calculado.
+        - Utiliza el stock general del producto, sin consultar
+          directamente las cantidades de sus lotes.
+        - Proporciona los indicadores para las tarjetas del dashboard.
+        - No modifica registros, pedidos, lotes ni existencias.
+
+    """
     productos_activos = ProductoGranel.objects.filter(estado=True)
 
     total_productos = productos_activos.count()
@@ -1940,8 +2090,45 @@ def indicadores_dashboard(request):
 @login_required
 def recursos_humanos_json(request):
     """
-    Retorna JSON con lista de productos bajo stock mínimo y sin stock,
-    incluyendo datos del proveedor.
+    Obtiene los productos a granel con existencias inferiores al stock
+    minimo o sin existencias, incluyendo la informacion de sus proveddores.
+    Consulta unicamnete los productos activos y los clasiica en 2 grupos:
+    productos con stock positivo inferior al minimo establecido
+    y productos cuyo stock es igual a cero .
+    Optimiza las consultas meidnate select_related para obtener
+    la informacion de los proveedores y las categorias asociadas,
+    evitando consultas adicionales por cada producto.
+    Serializa los resultados mediante una funcion interna que convierte 
+    las existencias a valores de tipo float e incluye los datos de 
+    contacto del proveedor
+    Args:
+        request (HttpRequest): Solicitud HTTP utilizada para consultar
+            los productos que requieren atención por falta de existencias.
+
+    Returns:
+        JsonResponse: Respuesta JSON con los siguientes datos:
+            - bajo_stock: Lista de productos con existencias positivas
+              inferiores al stock mínimo.
+            - sin_stock: Lista de productos sin existencias.
+
+        Cada producto incluye su nombre, categoría, stock actual,
+        stock mínimo, proveedor, teléfono y correo electrónico.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Considera únicamente productos a granel activos.
+        - Excluye los productos cuyo stock es igual al stock mínimo.
+        - Utiliza expresiones F() para comparar las existencias.
+        - Optimiza las consultas mediante select_related().
+        - Convierte el stock y stock mínimo a valores de tipo float.
+        - Asigna cadenas vacías cuando el proveedor no tiene
+          teléfono o correo electrónico registrado.
+        - Utiliza ensure_ascii=False para conservar los caracteres
+          especiales y acentos en la respuesta JSON.
+        - No establece un orden explícito para los resultados.
+        - No consulta directamente las existencias de los lotes.
+        - No modifica productos, proveedores ni existencias.
     """
     bajo_qs = ProductoGranel.objects.filter(
         estado=True,
@@ -1975,7 +2162,33 @@ def recursos_humanos_json(request):
 
 @login_required
 def lista_productos_granel(request):
-    # Filtra los productos cuyo estado es True
+    """
+    Muestra el listado de productos a granel activos en el módulo
+    de Producción.
+
+    Consulta los registros del modelo ProductoGranel cuyo campo
+    estado es igual a True y envía los resultados al template
+    correspondiente para su visualización.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP utilizada para consultar
+            el listado de productos a granel.
+
+    Returns:
+        HttpResponse: Renderiza el template
+            Produccion/lista_produccion_productoG.html con el listado
+            de productos activos.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Considera únicamente productos a granel activos.
+        - Incluye productos independientemente de su stock actual.
+        - No establece un orden explícito para los resultados.
+        - No aplica filtros adicionales ni paginación.
+        - No consulta directamente las existencias de los lotes.
+        - No modifica registros ni existencias del inventario.
+    """
     productos = ProductoGranel.objects.filter(estado=True)
     return render(request, 'Produccion/lista_produccion_productoG.html', {'productos': productos})
 
@@ -1987,6 +2200,48 @@ def lista_productos_granel(request):
 @login_required
 @require_GET
 def pedidos_hoy_json(request):
+    """
+    Obtiene los pedidos de producción registrados durante el día actual
+    junto con sus respectivos detalles en formato JSON.
+
+    Consulta los pedidos cuya fecha de registro corresponde al día
+    actual y los ordena de forma descendente por fecha, mostrando
+    primero los más recientes.
+
+    Para cada pedido, obtiene los detalles de los productos solicitados,
+    incluyendo su nombre, cantidad, unidad de medida y usuario asociado.
+    Utiliza select_related para optimizar la consulta de los productos
+    a granel relacionados con cada detalle.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP GET utilizada para consultar
+            los pedidos de producción del día actual.
+
+    Returns:
+        JsonResponse: Lista de pedidos de producción que incluye:
+            - id: Identificador del pedido.
+            - fecha: Fecha y hora en formato YYYY-MM-DD HH:MM.
+            - usuario: Nombre del usuario asociado al pedido.
+            - nota: Observaciones registradas en el pedido.
+            - estado: Nombre descriptivo del estado del pedido.
+            - detalles: Lista de productos solicitados, incluyendo
+              nombre, cantidad, unidad de medida y usuario asociado.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - Solo permite solicitudes HTTP GET.
+        - Devuelve HTTP 405 si se utiliza otro método HTTP.
+        - No tiene restricciones de roles específicas.
+        - Considera únicamente los pedidos registrados el día actual.
+        - Incluye pedidos independientemente de su estado.
+        - Ordena los pedidos del más reciente al más antiguo.
+        - Convierte las cantidades solicitadas a valores de tipo float.
+        - Utiliza get_estado_display() para obtener el estado descriptivo.
+        - Utiliza first_name para mostrar el nombre de los usuarios.
+        - Utiliza safe=False para devolver una lista como respuesta JSON.
+        - Devuelve una lista vacía si no existen pedidos durante el día.
+        - No modifica pedidos, productos, lotes ni existencias.
+    """
     hoy = now().date()
     pedidos = PedidoProduccion.objects.filter(fecha_pedido__date=hoy).order_by('-fecha_pedido')
 
@@ -2015,6 +2270,41 @@ def pedidos_hoy_json(request):
 
 @login_required
 def historial_entradas(request):
+    """
+    Muestra el historial de netradas de productos a granel
+    correspondientes a una fecha seleccionada.
+    Obtienen la fecha de consulta mediante el parametor GET fecha
+    y utiliza la fecha actual como valor predeterminado cuando
+    no se porporciona una fecha, no se reconoce su formato 
+    o corresponde a un dia futuro
+    Consulta las entradas registradas durante la fecfha seleccionada,
+    optimiza la obtencion del usuario asociado mediante select_related
+    y ordena lso resultados del mas reciente al mas antiguo
+
+    Args:
+        request (HttpRequest): Solicitud HTTP que puede contener
+            el parámetro 'fecha' en formato YYYY-MM-DD.
+
+    Returns:
+        HttpResponse: Renderiza el template
+            ProductoGranel/historial/entradas.html con los siguientes datos:
+            - entradas: Listado de entradas de la fecha seleccionada.
+            - fecha_seleccionada: Fecha utilizada para filtrar las entradas.
+            - hoy: Fecha actual según la zona horaria configurada.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Utiliza timezone.localdate() para obtener la fecha actual.
+        - Utiliza parse_date() para interpretar la fecha recibida.
+        - No permite consultar fechas posteriores al día actual.
+        - Consulta únicamente las entradas de la fecha seleccionada.
+        - Optimiza la consulta del usuario mediante select_related().
+        - Ordena las entradas por fecha descendente.
+        - No aplica paginación a los resultados.
+        - No consulta directamente los detalles de las entradas.
+        - No modifica registros, productos, lotes ni existencias.
+    """
     hoy = timezone.localdate()
     fecha_parametro = request.GET.get('fecha')
     fecha_seleccionada = parse_date(fecha_parametro) if fecha_parametro else hoy
@@ -2035,6 +2325,50 @@ def historial_entradas(request):
 
 @login_required
 def fechas_entradas_granel(request):
+    """
+    Obtiene las fechas de un mes determiando en las que se registraron
+    entradas de productos a granel y la cantidad de registros por día.
+
+    Recibe el año y el mes mediante parámetros GET, utilizando los
+    valores correspondientes a la fecha actual cuando no se proporcionan.
+
+    Calcula el intervalo comprendido entre el primer día del mes
+    seleccionado y el primer día del mes siguiente, contemplando
+    el cambio de año cuando se consulta diciembre.
+
+    Agrupa las entradas por fecha mediante TruncDate y contabiliza
+    los registros de cada día utilizando la función de agregación Count.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP que puede contener
+            los siguientes parámetros GET:
+            - anio (int): Año que se desea consultar.
+            - mes (int): Mes que se desea consultar, entre 1 y 12.
+
+    Returns:
+        JsonResponse: Respuesta JSON con un diccionario 'fechas',
+            cuyas claves corresponden a las fechas en formato YYYY-MM-DD
+            y cuyos valores representan la cantidad de entradas
+            registradas durante cada día.
+        JsonResponse: Respuesta con código HTTP 400 cuando el mes
+            o el año proporcionados son inválidos.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Utiliza timezone.localdate() para obtener la fecha actual.
+        - Valida los parámetros de año y mes recibidos.
+        - Controla las excepciones ValueError, TypeError y OverflowError.
+        - Contempla correctamente la transición entre diciembre y enero.
+        - Utiliza un intervalo de fechas con límite superior exclusivo.
+        - Agrupa los registros por día mediante TruncDate.
+        - Contabiliza registros de entradas, no cantidades de productos.
+        - Ordena los resultados cronológicamente.
+        - Incluye únicamente fechas que presentan entradas registradas.
+        - Devuelve un diccionario vacío si no existen entradas en el mes.
+        - No restringe la consulta de meses o años futuros.
+        - No modifica registros, productos, lotes ni existencias.
+    """
     hoy = timezone.localdate()
     try:
         anio = int(request.GET.get('anio', hoy.year))
@@ -2059,6 +2393,42 @@ def fechas_entradas_granel(request):
 
 @login_required
 def detalle_historial_entrada(request,entrada_id):
+    """
+    Muestra la información detallada de una entrada de productos a granel
+    registrada en el historial de movimientos.
+
+    Obtiene la entrada correspondiente al identificador proporcionado
+    y consulta todos los detalles asociados a dicho registro.
+
+    Optimiza las consultas mediante select_related para obtener
+    la información de los productos a granel y sus respectivos
+    proveedores, evitando consultas adicionales al acceder a estos datos.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP utilizada para consultar
+            el detalle de una entrada de productos a granel.
+        entrada_id (int): Identificador de la entrada que se desea consultar.
+
+    Returns:
+        HttpResponse: Renderiza el template
+            ProductoGranel/historial/detalle_entrada.html con los
+            siguientes datos:
+            - entrada: Registro principal de la entrada.
+            - detalles: Listado de los detalles asociados a la entrada.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Utiliza get_object_or_404() para obtener la entrada.
+        - Devuelve HTTP 404 si la entrada solicitada no existe.
+        - Consulta los detalles mediante DetalleEntradaGranel.
+        - Optimiza las consultas de productos y proveedores
+          mediante select_related().
+        - No establece un orden explícito para los detalles.
+        - No restringe la consulta según la fecha de la entrada.
+        - No carga explícitamente los lotes mediante select_related().
+        - No modifica registros, productos, lotes ni existencias.
+    """
     entrada=get_object_or_404(
         EntradaGranel,
         id=entrada_id

@@ -16,14 +16,12 @@
                 width: 26.3cm;
                 height: 1.3cm;
             }
-
             @frame contenido {
                 left: 0.8cm;
                 top: 2cm;
                 width: 26.3cm;
                 height: 17.5cm;
             }
-
             @frame pie {
                 -pdf-frame-content: pie-pagina;
                 left: 0.8cm;
@@ -37,13 +35,14 @@
             font-family: Helvetica, Arial, sans-serif;
             font-size: {{ tamano_letra }}px;
             color: #222;
-            line-height: 1.15;
+            line-height: 1.2;
         }
-
         table { border-collapse: collapse; border-spacing: 0; }
-        td, th { vertical-align: top; padding: 0; }
+        td, th { vertical-align: middle; }
 
-        /* ENCABEZADO */
+        /* =========================================
+           ENCABEZADO
+        ========================================= */
         .encabezado {
             text-align: center;
             border-bottom: 1px solid #333;
@@ -54,78 +53,88 @@
             margin: 0 0 4px;
             font-weight: bold;
         }
-        .encabezado p { font-size: 9px; margin: 2px 0; }
+        .encabezado p {
+            font-size: 9px;
+            margin: 2px 0;
+        }
 
-        /* CUATRO COLUMNAS */
-        .columnas {
+        /* =========================================
+           TABLA ÚNICA DE INVENTARIO
+        ========================================= */
+        .tabla-inventario {
             width: 100%;
             table-layout: fixed;
+            border: 1px solid #777;
         }
-        .columna {
-            width: 24.25%;
-            vertical-align: top;
-        }
-        .separador { width: 1%; }
-
-        .titulo-columna {
-            width: 100%;
-            background: #2c3e50;
-            color: #fff;
+        .tabla-inventario th {
+            background-color: #bdbdbd;
+            border: 1px solid #888;
+            padding: 5px 6px;
             font-size: 10px;
             font-weight: bold;
-            text-align: center;
-            padding: 5px 2px;
-            margin-bottom: 4px;
-        }
-
-        /* GRUPOS DE PRECIOS */
-        .grupo {
-            width: 100%;
-            table-layout: fixed;
-            border: 1px solid #ccc;
-            margin-bottom: 4px;
-        }
-        .grupo th {
-            background: #eef2f5;
-            font-size: 9px;
-            padding: 3px 4px;
             text-align: left;
-            font-weight: bold;
-            border-bottom: 1px solid #ccc;
         }
-        .grupo td {
-            font-size: 9px;
-            padding: 2px 4px;
+        .tabla-inventario td {
+            border: 1px solid #bbb;
+            padding: 3px 6px;
+            font-size: 10px;
             vertical-align: middle;
         }
-        .producto { width: 78%; }
-        .cantidad {
-            width: 22%;
-            text-align: right;
-            font-weight: bold;
+        .tabla-inventario .producto {
+            width: 40%;
+            text-align: left;
         }
-        .subtotal td {
-            background: #f5f5f5;
-            border-top: 1px solid #ccc;
-            font-weight: bold;
+        .tabla-inventario .cantidad {
+            width: 10%;
+            text-align: center;
         }
-        .derecha { text-align: right; }
 
-        /* PIE */
-        .pie-tabla { width: 100%; margin-bottom: 5px; }
+        /* =========================================
+           DISTINCIÓN DE PRODUCTOS A Y B
+        ========================================= */
+        .tabla-inventario td.tipo-a {
+            background-color: #ffffff;
+            color: #111111;
+            font-weight: normal;
+        }
+        .tabla-inventario td.tipo-b {
+            background-color: #d9d9d9;
+            color: #111111;
+            font-weight: bold;
+        }
+
+        /* =========================================
+           VALOR TOTAL Y FIRMA
+        ========================================= */
+        .pie-tabla {
+            width: 100%;
+            margin-bottom: 5px;
+        }
         .pie-tabla td {
             border: 1px solid #333;
             padding: 4px 6px;
             background: #f4f6f8;
         }
-        .total { font-size: 10px; font-weight: bold; }
-
+        .total {
+            font-size: 10px;
+            font-weight: bold;
+        }
+        .derecha { text-align: right; }
         .firma { text-align: center; }
         .tabla-firma { width: 100%; }
         .espacio-firma { width: 35%; }
-        .celda-firma { width: 30%; text-align: center; }
-        .linea-firma { border-bottom: 1px solid #333; height: 10px; }
-        .texto-firma { font-size: 8px; font-weight: bold; }
+        .celda-firma {
+            width: 30%;
+            text-align: center;
+        }
+        .linea-firma {
+            border-bottom: 1px solid #333;
+            height: 10px;
+        }
+        .texto-firma {
+            font-size: 8px;
+            font-weight: bold;
+        }
         .nombre-repartidor { font-size: 8px; }
     </style>
 </head>
@@ -141,46 +150,42 @@
         </p>
     </div>
 
-    <!-- CUATRO COLUMNAS -->
-    <table class="columnas">
-        <tr>
-            {% for columna in columnas %}
-                <td class="columna">
-                    <table class="titulo-columna">
-                        <tr><td>{{ columna.titulo }}</td></tr>
-                    </table>
-
-                    {% for grupo in columna.grupos %}
-                        <table class="grupo">
-                            <tr>
-                                <th colspan="2">PRECIO ${{ grupo.precio|floatformat:2 }}</th>
-                            </tr>
-                            {% for producto in grupo.productos %}
-                                <tr>
-                                    <td class="producto">
-                                        {{ producto.nombre }} {{ producto.presentacion }}
-                                    </td>
-                                    <td class="cantidad">
-                                        {{ producto.cantidad|floatformat:-2 }}
-                                    </td>
-                                </tr>
-                            {% endfor %}
-                            <tr class="subtotal">
-                                <td>Subtotal</td>
-                                <td class="derecha">${{ grupo.subtotal|floatformat:2 }}</td>
-                            </tr>
-                        </table>
-                    {% endfor %}
-                </td>
-
-                {% if not forloop.last %}
-                    <td class="separador"></td>
-                {% endif %}
+    <!-- TABLA ÚNICA: PRODUCTO | CANTIDAD | PRODUCTO | CANTIDAD -->
+    <table class="tabla-inventario">
+        <thead>
+            <tr>
+                <th class="producto">Producto</th>
+                <th class="cantidad">Cantidad</th>
+                <th class="producto">Producto</th>
+                <th class="cantidad">Cantidad</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for fila in filas %}
+                <tr>
+                    <td class="producto tipo-{{ fila.izquierda.tipo|lower }}">
+                        {{ fila.izquierda.nombre }} {{ fila.izquierda.presentacion }}
+                    </td>
+                    <td class="cantidad tipo-{{ fila.izquierda.tipo|lower }}">
+                        {{ fila.izquierda.cantidad|floatformat:-2 }}
+                    </td>
+                    {% if fila.derecha %}
+                        <td class="producto tipo-{{ fila.derecha.tipo|lower }}">
+                            {{ fila.derecha.nombre }} {{ fila.derecha.presentacion }}
+                        </td>
+                        <td class="cantidad tipo-{{ fila.derecha.tipo|lower }}">
+                            {{ fila.derecha.cantidad|floatformat:-2 }}
+                        </td>
+                    {% else %}
+                        <td class="producto"></td>
+                        <td class="cantidad"></td>
+                    {% endif %}
+                </tr>
             {% endfor %}
-        </tr>
+        </tbody>
     </table>
 
-    <!-- TOTAL Y FIRMA -->
+    <!-- VALOR TOTAL DEL INVENTARIO Y FIRMA -->
     <div id="pie-pagina">
         <table class="pie-tabla">
             <tr>
@@ -188,7 +193,6 @@
                 <td class="total derecha">${{ total_inventario|floatformat:2 }} MXN</td>
             </tr>
         </table>
-
         <div class="firma">
             <table class="tabla-firma">
                 <tr>

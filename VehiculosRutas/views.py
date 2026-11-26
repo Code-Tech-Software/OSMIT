@@ -20,6 +20,37 @@ from urllib.parse import urlencode
 
 @login_required
 def listar_vehiculos(request):
+    """
+    Muestra el listado de vehiculos registrados en el sistema,
+    permitiendo consultar unicamente los activos o todos los existentes.
+    Obtiene el parametro GET 'mostrar_todos' para determinar si deben
+    incluirse los vehiculos inactivos. De manera predeterminada,
+    consulta unicamente aquellos cuyo campo estado es igual a True.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP que puede contener
+            el parámetro 'mostrar_todos' con valor '1' para incluir
+            todos los vehículos registrados.
+
+    Returns:
+        HttpResponse: Renderiza el template
+            VehiculosRutas/vehiculos/listar_vehiculos.html con los
+            siguientes datos:
+            - vehiculos: Listado de vehículos según el filtro aplicado.
+            - mostrar_todos: Valor booleano que indica si se incluyen
+              los vehículos inactivos.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Muestra únicamente los vehículos activos de forma predeterminada.
+        - Permite consultar vehículos activos e inactivos.
+        - Utiliza el campo estado para filtrar los registros.
+        - No establece un orden explícito para los resultados.
+        - No aplica paginación ni filtros adicionales.
+        - No modifica ni elimina registros de vehículos.
+        - No modifica las rutas ni las minibodegas asociadas.
+    """
     mostrar_todos = request.GET.get('mostrar_todos') == '1'
 
     if mostrar_todos:

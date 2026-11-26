@@ -1,5 +1,6 @@
 {% extends "Base/Sidebar.html" %}
 {% load static %}
+{% load l10n %}
 {% block content %}
     <div class="container-fluid">
         <div class="d-flex justify-content-between align-items-center mb-4">
@@ -35,8 +36,17 @@
         <form method="post" id="formCorte">
             {% csrf_token %}
             <div class="card">
-                <div class="card-header">
+                <div class="card-header d-flex justify-content-between align-items-center">
                     <h5 class="mb-0">Inventario</h5>
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input"
+                               type="checkbox"
+                               role="switch"
+                               id="ordenarPorPrecio">
+                        <label class="form-check-label" for="ordenarPorPrecio">
+                            Ordenar por precio
+                        </label>
+                    </div>
                 </div>
                 <div class="card-body">
                     <div class="table-responsive">
@@ -45,15 +55,18 @@
                                 <tr>
                                     <th>Producto</th>
                                     <th>Presentación</th>
+                                    <th>Precio unitario</th>
                                     <th>Stock teórico</th>
                                     <th>Stock real</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {% for detalle in detalles %}
-                                    <tr>
+                                    <tr data-orden="{{ forloop.counter0 }}"
+                                        data-precio="{{ detalle.producto_variacion.precio|unlocalize }}">
                                         <td>{{ detalle.producto_variacion.producto.nombre }}</td>
                                         <td>{{ detalle.producto_variacion.presentacion.nombre }}</td>
+                                        <td>${{ detalle.producto_variacion.precio|floatformat:2 }}</td>
                                         <td>{{ detalle.cantidad_actual }}</td>
                                         <td>
                                             <input type="number"
@@ -67,7 +80,9 @@
                                     </tr>
                                 {% empty %}
                                     <tr>
-                                        <td colspan="4" class="text-center">Esta Mini Bodega no tiene productos registrados.</td>
+                                        <td colspan="5" class="text-center">
+                                            Esta Mini Bodega no tiene productos registrados.
+                                        </td>
                                     </tr>
                                 {% endfor %}
                             </tbody>
@@ -89,30 +104,6 @@
             </div>
         </form>
     </div>
-    <!-- SweetAlert2 -->
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <script>
-    
-document.getElementById('formCorte').addEventListener('submit', function (e) {
-    e.preventDefault();
-    const form = this;
-
-    Swal.fire({
-        title: '¿Confirmar corte de inventario?',
-        text: 'Se registrará el inventario capturado para esta Mini Bodega.',
-        icon: 'warning',
-        showCancelButton: true,
-        confirmButtonText: 'Sí, realizar corte',
-        cancelButtonText: 'Cancelar',
-        confirmButtonColor: '#0d6efd',
-        cancelButtonColor: '#6c757d',
-        customClass: {
-            popup: 'swal-corte-inventario'
-        }
-    }).then((result) => {
-        if (result.isConfirmed) form.submit();
-    });
-});
-
-    </script>
+    <script src="{% static 'js/appMovil/realizar_corte.js' %}"></script>
 {% endblock %}
