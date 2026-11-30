@@ -62,7 +62,7 @@ from .models import (
     DetalleCorteInventarioPTerminado, DetalleEntradaPTerminado,
     DetalleSalidaPTerminado, EntradaPTerminado,
     PresentacionProductoTerminado, ProductoTerminado,
-    ProductoVariacion, SalidaPTerminado
+    ProductoVariacion, Ruta, SalidaPTerminado
 )
 
 
@@ -4606,3 +4606,665 @@ def api_indicadores_pt(request):
         'valor_total_stock': float(valor_total_stock)
     })
 
+
+
+
+#####
+"""Reporte de salidas para pedido automatico"""
+####
+
+import io
+import re
+from collections import defaultdict, Counter
+from datetime import date
+from decimal import Decimal, ROUND_HALF_UP
+from statistics import median
+from xml.sax.saxutils import escape
+
+from django.http import HttpResponse
+from django.utils import timezone
+from django.contrib.auth.decorators import login_required
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A3
+from reportlab.lib.units import mm
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
+
+FECHA_INICIO_PEDIDOS_HABITUALES = date(2026, 10, 13)
+FRECUENCIA_MINIMA_PEDIDOS_HABITUALES = Decimal("50")
+
+DIAS_PEDIDOS_HABITUALES = [
+    (2, "Miércoles"),
+    (3, "Jueves"),
+    (4, "Viernes"),
+    (5, "Sábado"),
+    (0, "Lunes"),
+    (1, "Martes")
+]
+
+def identificar_ruta_pedido_habitual(salida, rutas_por_id, rutas_por_numero):
+    nota = salida.nota or ""
+
+    if salida.destino not in ("opcion1", "opcion4"):
+        return None, f"Destino {salida.get_destino_display()}"
+
+    if re.search(r"\bespecial(?:es)?\b", nota, re.IGNORECASE):
+        return None, "Pedido especial"
+
+    if salida.destino == "opcion1":
+        numero = rutas_por_id.get(salida.ruta_id)
+        return (numero, None) if numero else (None, "Ruta no identificada")
+
+    patron = r"\b(?:ruta|r\.?)\s*0?(1[01]|[1-9])\b"
+    numeros = {int(n) for n in re.findall(patron, nota, re.IGNORECASE)}
+
+    if re.search(r"\brutas?\b", nota, re.IGNORECASE) and re.search(r"\b(?:son|cada)\b", nota, re.IGNORECASE):
+        return None, "Referencia a varias rutas"
+
+    if re.search(r"\b(?:ruta|r\.?)\s*\d+\s*[,/y]\s*\d+", nota, re.IGNORECASE):
+        return None, "Referencia a varias rutas"
+
+    if len(numeros) > 1:
+        return None, "Referencia a varias rutas"
+
+    if not numeros:
+        return None, "Ruta no identificada"
+
+    numero = next(iter(numeros))
+
+    if numero not in rutas_por_numero:
+        return None, "Ruta no registrada"
+
+    return numero, None
+
+def obtener_datos_pedidos_habituales():
+    inicio = FECHA_INICIO_PEDIDOS_HABITUALES
+    fin = timezone.localdate()
+    cero = Decimal("0")
+
+    rutas_por_id = {}
+    rutas_por_numero = {}
+
+    for ruta in Ruta.objects.all():
+        coincidencia = re.fullmatch(r"Ruta\s+0?(1[01]|[1-9])", ruta.nombre.strip(), re.IGNORECASE)
+        if coincidencia:
+            numero = int(coincidencia.group(1))
+            rutas_por_id[ruta.id] = numero
+            rutas_por_numero[numero] = ruta.nombre
+
+    salidas = list(SalidaPTerminado.objects.filter(
+        fecha_salida__date__range=(inicio, fin)
+    ).order_by("fecha_salida", "id"))
+
+    salidas_clasificadas = {}
+    salidas_excluidas = []
+    salidas_por_id = {salida.id: salida for salida in salidas}
+    detalles_excluidos = []
+    estadisticas = Counter()
+
+    def excluir_salida(salida, motivo):
+        salidas_excluidas.append({
+            "id": salida.id,
+            "fecha": timezone.localtime(salida.fecha_salida),
+            "destino": salida.get_destino_display(),
+            "nota": salida.nota or "(Sin nota)",
+            "motivo": motivo
+        })
+        estadisticas[motivo] += 1
+
+    # Clasificar las salidas por ruta y fecha.
+    for salida in salidas:
+        ruta, motivo = identificar_ruta_pedido_habitual(
+            salida, rutas_por_id, rutas_por_numero
+        )
+
+        if motivo:
+            excluir_salida(salida, motivo)
+            continue
+
+        fecha = timezone.localtime(salida.fecha_salida).date()
+
+        if fecha.weekday() == 6:
+            excluir_salida(salida, "Salida de domingo")
+            continue
+
+        salidas_clasificadas[salida.id] = (ruta, fecha)
+
+    # Consultar los detalles definitivos de las salidas.
+    detalles = DetalleSalidaPTerminado.objects.filter(
+        salida_p_terminado_id__in=salidas_clasificadas
+    ).values(
+        "id",
+        "salida_p_terminado_id",
+        "producto_variacion_id",
+        "producto_variacion__producto_id",
+        "producto_variacion__producto__nombre",
+        "producto_variacion__presentacion__nombre",
+        "cantidad"
+    )
+
+    pedidos_diarios = defaultdict(lambda: defaultdict(Decimal))
+    salidas_con_detalles = set()
+    salidas_con_productos_validos = set()
+    informacion_productos = {}
+
+    # Agrupar cantidades por ruta, fecha, producto y presentación.
+    for detalle in detalles.iterator():
+        salida_id = detalle["salida_p_terminado_id"]
+        ruta, fecha = salidas_clasificadas[salida_id]
+        salidas_con_detalles.add(salida_id)
+
+        producto_id = detalle["producto_variacion__producto_id"]
+        nombre = detalle["producto_variacion__producto__nombre"]
+        presentacion = detalle["producto_variacion__presentacion__nombre"]
+        cantidad = detalle["cantidad"] or cero
+
+        es_especial = any(
+            nombre.upper().startswith(f"{codigo} ")
+            for codigo in ESPECIALES_REPORTE_DIARIO_PT
+        )
+
+        motivo = None
+
+        if es_especial:
+            motivo = "Producto de catálogo especial"
+        elif presentacion not in ORDEN_PRESENTACIONES_REPORTE_DIARIO_PT:
+            motivo = "Presentación fuera del catálogo normal"
+        elif cantidad <= cero:
+            motivo = "Cantidad no positiva"
+
+        if motivo:
+            detalles_excluidos.append({
+                "id": detalle["id"],
+                "salida_id": salida_id,
+                "producto": nombre,
+                "presentacion": presentacion,
+                "cantidad": cantidad,
+                "motivo": motivo
+            })
+            continue
+
+        clave = (producto_id, presentacion)
+        informacion_productos[producto_id] = nombre
+        pedidos_diarios[(ruta, fecha)][clave] += cantidad
+        salidas_con_productos_validos.add(salida_id)
+
+    # Excluir salidas vacías o sin productos del catálogo normal.
+    for salida_id in salidas_clasificadas:
+        if salida_id not in salidas_con_detalles:
+            excluir_salida(salidas_por_id[salida_id], "Salida sin detalles")
+        elif salida_id not in salidas_con_productos_validos:
+            excluir_salida(salidas_por_id[salida_id], "Salida sin productos válidos")
+
+    # Agrupar los pedidos diarios por día de la semana y ruta.
+    pedidos_por_dia = defaultdict(list)
+
+    for (ruta, fecha), productos in pedidos_diarios.items():
+        pedidos_por_dia[(fecha.weekday(), ruta)].append(productos)
+
+    indice_productos = {
+        nombre.strip().upper(): indice
+        for indice, nombre in enumerate(ORDEN_PRODUCTOS_REPORTE_DIARIO_PT)
+    }
+
+    presentaciones = ORDEN_PRESENTACIONES_REPORTE_DIARIO_PT
+    resultado = {}
+    variaciones_no_habituales = 0
+
+    # Calcular frecuencia y mediana para cada día y ruta.
+    for dia, nombre_dia in DIAS_PEDIDOS_HABITUALES:
+        resultado[dia] = {}
+
+        for ruta in range(1, 12):
+            pedidos = pedidos_por_dia[(dia, ruta)]
+            total_dias = len(pedidos)
+            mapa_productos = {}
+
+            claves = {
+                clave
+                for pedido in pedidos
+                for clave in pedido
+            }
+
+            for producto_id, presentacion in claves:
+                cantidades = [
+                    pedido.get((producto_id, presentacion), cero)
+                    for pedido in pedidos
+                ]
+
+                dias_solicitados = sum(cantidad > cero for cantidad in cantidades)
+                frecuencia = Decimal(dias_solicitados) * 100 / Decimal(total_dias)
+
+                if frecuencia < FRECUENCIA_MINIMA_PEDIDOS_HABITUALES:
+                    variaciones_no_habituales += 1
+                    continue
+
+                cantidad_habitual = median(cantidades).quantize(
+                    Decimal("1"), rounding=ROUND_HALF_UP
+                )
+
+                if cantidad_habitual <= cero:
+                    variaciones_no_habituales += 1
+                    continue
+
+                if producto_id not in mapa_productos:
+                    mapa_productos[producto_id] = {
+                        "nombre": informacion_productos[producto_id],
+                        "cantidades": {p: cero for p in presentaciones}
+                    }
+
+                mapa_productos[producto_id]["cantidades"][presentacion] = cantidad_habitual
+
+            productos = []
+
+            for producto in mapa_productos.values():
+                valores = [producto["cantidades"][p] for p in presentaciones]
+
+                productos.append({
+                    "nombre": producto["nombre"],
+                    "valores": valores,
+                    "total": sum(valores, cero)
+                })
+
+            productos.sort(key=lambda p: (
+                indice_productos.get(p["nombre"].strip().upper(), len(indice_productos)),
+                p["nombre"]
+            ))
+
+            totales = [
+                sum((p["valores"][i] for p in productos), cero)
+                for i in range(len(presentaciones))
+            ]
+
+            resultado[dia][ruta] = {
+                "nombre_dia": nombre_dia,
+                "total_dias": total_dias,
+                "productos": productos,
+                "totales": totales,
+                "total": sum(totales, cero)
+            }
+
+    salidas_excluidas.sort(key=lambda s: (s["fecha"], s["id"]))
+
+    return {
+        "inicio": inicio,
+        "fin": fin,
+        "datos": resultado,
+        "presentaciones": presentaciones,
+        "salidas_excluidas": salidas_excluidas,
+        "detalles_excluidos": detalles_excluidos,
+        "estadisticas": dict(estadisticas),
+        "total_salidas": len(salidas),
+        "total_salidas_validas": len(salidas_con_productos_validos),
+        "total_salidas_excluidas": len(salidas_excluidas),
+        "total_pedidos_diarios": len(pedidos_diarios),
+        "variaciones_no_habituales": variaciones_no_habituales
+    }
+
+
+@login_required
+@requiere_roles("Administrador")
+def reporte_pedidos_habituales_pdf(request):
+    reporte=obtener_datos_pedidos_habituales()
+    inicio=reporte["inicio"]
+    fin=reporte["fin"]
+    presentaciones=reporte["presentaciones"]
+
+    buffer=io.BytesIO()
+    documento=SimpleDocTemplate(
+        buffer,pagesize=A3,
+        rightMargin=10*mm,leftMargin=10*mm,
+        topMargin=14*mm,bottomMargin=14*mm,
+        tittle="OSMIT - Pedidos habituales por ruta",
+        author="JP"
+    )
+
+    estilos=getSampleStyleSheet()
+    titulo = ParagraphStyle(
+        "TituloPedidoHabitual", parent=estilos["Heading2"],
+        fontSize=14, leading=17, spaceAfter=8
+    )
+    celda = ParagraphStyle(
+        "CeldaPedidoHabitual", fontSize=8, leading=10
+    )
+    celda_encabezado = ParagraphStyle(
+        "EncabezadoPedidoHabitual", parent=celda,
+        fontSize=8, leading=10, alignment=1,
+        textColor=colors.white, fontName="Helvetica-Bold"
+    )
+    ancho=documento.width-12
+    elementos=[]
+
+    def numero(valor):
+        return f"{valor:,.2f}".rstrip("0").rstrip(".")
+
+    def crear_tabla(filas, anchos, totales=False):
+        tabla = Table(filas, colWidths=anchos, repeatRows=1, hAlign="LEFT")
+        instrucciones = [
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#343a40")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f5f6f7")]),
+            ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#cbd1d7")),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ALIGN", (1, 0), (-1, -1), "CENTER"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 4)
+        ]
+
+        if totales:
+            instrucciones += [
+                ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#e9ecef")),
+                ("BACKGROUND", (-1, 1), (-1, -2), colors.HexColor("#e9eff5")),
+                ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+                ("FONTNAME", (-1, 1), (-1, -1), "Helvetica-Bold"),
+                ("LINEABOVE", (0, -1), (-1, -1), 0.8, colors.HexColor("#343a40"))
+            ]
+
+        tabla.setStyle(TableStyle(instrucciones))
+        return tabla
+
+    def encabezado_tabla(textos):
+        return [Paragraph(escape(str(texto)), celda_encabezado) for texto in textos]
+
+    # =========================================================
+    # METODOLOGÍA
+    # =========================================================
+    elementos.append(Paragraph(
+        "OSMIT - REPORTE DE PEDIDOS HABITUALES POR RUTA",
+        estilos["Title"]
+    ))
+    elementos.append(Paragraph(
+        f"Perirodo analizado: {inicio:%d/%m/%Y} al {fin:%d/%m/%Y}",
+        estilos["Normal"]
+    ))
+    elementos.append(Spacer(1,14))
+    elementos.append(Paragraph("Objetivo del reporte",titulo))
+    elementos.append(Paragraph(
+        "Identificar los productos y cantidades que habitualmente se solicitan "
+        "en cada ruta y día de la semana, utilizando el historial acumulado "
+        "de salidas de producto terminado.",
+        estilos["Normal"]
+    ))
+    elementos.append(Spacer(1,12))
+    elementos.append(Paragraph("Criterios de selección", titulo))
+
+    criterios = [
+        "La fecha inicial es fija: 13 de octubre de 2026.",
+        "La fecha final corresponde al día de generación del documento.",
+        "Se incluyen las salidas destinadas directamente a rutas.",
+        "Se incluyen las salidas de Otros cuya nota identifica una única ruta.",
+        "Se incluyen los agregados, cambios y detalles corregidos.",
+        "Se utilizan los detalles definitivos sin volver a aplicar las correcciones.",
+        "Se excluyen los pedidos especiales, Mitsu, Maestro y salidas sin ruta identificable.",
+        "Se excluyen las salidas sin detalles o sin productos válidos.",
+        "Se excluyen los productos pertenecientes a catálogos especiales.",
+        "Se utiliza la fecha original de registro de cada salida, sin desplazar días.",
+        "Se agrupan todas las salidas de una misma ruta y fecha.",
+        "No se incluyen los domingos.",
+        "Los días sin pedidos registrados no se consideran en el cálculo.",
+        "Los días con pedido registrado pero sin determinado producto se consideran con cantidad cero."
+    ]
+
+    for criterio in criterios:
+        elementos.append(Paragraph(
+            f"-{escape(criterio)}",estilos["Normal"]
+        ))
+        elementos.append(Spacer(1,4))
+
+    elementos.append(Spacer(1,12))
+    elementos.append(Paragraph("Formulas utilizadas",titulo))
+    formulas = [
+        (
+            "1. Cantidad diaria",
+            "Cantidad diaria = suma de las cantidades del mismo producto "
+            "y presentación para una misma ruta y fecha."
+        ),
+        (
+            "2. Frecuencia de solicitud",
+            "Frecuencia (%) = (días en los que se solicitó el producto / "
+            "total de días analizados) x 100."
+        ),
+        (
+            "3. Selección de productos habituales",
+            f"Se consideran los productos con una frecuencia igual o superior "
+            f"al {FRECUENCIA_MINIMA_PEDIDOS_HABITUALES}%."
+        ),
+        (
+            "4. Mediana",
+            "Se ordenan las cantidades diarias de menor a mayor. Si el número "
+            "de observaciones es impar, se toma el valor central. Si es par, "
+            "se calcula el promedio de los dos valores centrales."
+        ),
+        (
+            "5. Cantidad sugerida",
+            "La mediana se redondea al entero más cercano. Los valores "
+            "terminados en 0.5 se redondean hacia arriba. "
+            "Las cantidades iguales a cero no se incluyen."
+        )
+    ]
+    for nombre, explicacion in formulas:
+        elementos.append(Paragraph(nombre, estilos["Heading3"]))
+        elementos.append(Paragraph(explicacion, estilos["Normal"]))
+        elementos.append(Spacer(1, 6))
+
+    elementos.append(Paragraph("Ejemplo de cálculo",titulo))
+    elementos.append(Paragraph(
+        "Cantidades registradas: 10, 10, 12, 10, 15, 10 y 10.",
+        estilos["Normal"]
+    ))
+    elementos.append(Paragraph(
+        "Frecuencia: (7 / 7) x 100 = 100%.",
+        estilos["Normal"]
+    ))
+    elementos.append(Paragraph(
+        "Cantidades ordenadas: 10, 10, 10, 10, 10, 12 y 15.",
+        estilos["Normal"]
+    ))
+    elementos.append(Paragraph(
+        "Mediana y cantidad sugerida: 10 piezas.",
+        estilos["Normal"]
+    ))
+    # =========================================================
+    # RESUMEN DEL ANÁLISIS
+    # =========================================================
+    elementos.append(PageBreak())
+    elementos.append(Paragraph("RESUMEN DEL ANÁLISIS", titulo))
+
+    filas_resumen = [
+        encabezado_tabla(["Concepto", "Cantidad"]),
+        ["Salidas registradas", reporte["total_salidas"]],
+        ["Salidas utilizadas", reporte["total_salidas_validas"]],
+        ["Salidas excluidas", reporte["total_salidas_excluidas"]],
+        ["Pedidos diarios agrupados", reporte["total_pedidos_diarios"]],
+        ["Detalles de productos excluidos", len(reporte["detalles_excluidos"])],
+        ["Combinaciones no habituales", reporte["variaciones_no_habituales"]],
+        ["Tablas de pedidos habituales", len(DIAS_PEDIDOS_HABITUALES) * 11]
+    ]
+
+    elementos.append(crear_tabla(
+        filas_resumen, [ancho * 0.75, ancho * 0.25]
+    ))
+    elementos.append(Spacer(1, 14))
+    elementos.append(Paragraph("Motivos de exclusión", titulo))
+
+    filas_motivos = [encabezado_tabla(["Motivo", "Salidas"])]
+
+    for motivo, cantidad in sorted(reporte["estadisticas"].items()):
+        filas_motivos.append([motivo, cantidad])
+
+    filas_motivos.append([
+        "TOTAL", reporte["total_salidas_excluidas"]
+    ])
+
+    elementos.append(crear_tabla(
+        filas_motivos, [ancho * 0.75, ancho * 0.25], totales=True
+    ))
+    elementos.append(Spacer(1, 14))
+    elementos.append(Paragraph("Días analizados por ruta", titulo))
+
+    filas_dias = [encabezado_tabla(
+        ["Ruta"] + [nombre for _, nombre in DIAS_PEDIDOS_HABITUALES] + ["Total"]
+    )]
+
+    for ruta in range(1, 12):
+        cantidades = [
+            reporte["datos"][dia][ruta]["total_dias"]
+            for dia, _ in DIAS_PEDIDOS_HABITUALES
+        ]
+        filas_dias.append([f"Ruta {ruta}"] + cantidades + [sum(cantidades)])
+
+    elementos.append(crear_tabla(
+        filas_dias, [ancho / 8] * 8
+    ))
+
+    # =========================================================
+    # PEDIDOS HABITUALES POR DÍA Y RUTA
+    # =========================================================
+    for dia, nombre_dia in DIAS_PEDIDOS_HABITUALES:
+        for ruta in range(1, 12):
+            elementos.append(PageBreak())
+            elementos.append(Paragraph(
+                f"{nombre_dia.upper()} - RUTA {ruta}", estilos["Title"]
+            ))
+
+            datos = reporte["datos"][dia][ruta]
+
+            elementos.append(Paragraph(
+                f"Periodo: {inicio:%d/%m/%Y} al {fin:%d/%m/%Y}",
+                estilos["Normal"]
+            ))
+            elementos.append(Paragraph(
+                f"Pedidos diarios analizados: {datos['total_dias']}",
+                estilos["Normal"]
+            ))
+            elementos.append(Paragraph(
+                f"Frecuencia mínima: {FRECUENCIA_MINIMA_PEDIDOS_HABITUALES}%",
+                estilos["Normal"]
+            ))
+            elementos.append(Spacer(1, 14))
+
+            encabezado = ["Producto"] + presentaciones + ["Total"]
+            filas = [encabezado_tabla(encabezado)]
+
+            for producto in datos["productos"]:
+                filas.append(
+                    [Paragraph(escape(producto["nombre"]), celda)] +
+                    [numero(v) if v else "-" for v in producto["valores"]] +
+                    [numero(producto["total"])]
+                )
+
+            filas.append(
+                ["TOTAL GENERAL"] +
+                [numero(v) for v in datos["totales"]] +
+                [numero(datos["total"])]
+            )
+
+            ancho_producto = 42*mm
+            ancho_otras = (ancho - ancho_producto) / (len(encabezado) - 1)
+
+            elementos.append(crear_tabla(
+                filas,
+                [ancho_producto] + [ancho_otras] * (len(encabezado) - 1),
+                totales=True
+            ))
+
+            if not datos["productos"]:
+                elementos.append(Spacer(1, 8))
+                elementos.append(Paragraph(
+                    "No se encontraron productos que cumplan los criterios.",
+                    estilos["Normal"]
+                ))
+
+            elementos.append(Spacer(1, 12))
+            elementos.append(Paragraph(
+                f"Total de piezas sugeridas: {numero(datos['total'])}",
+                estilos["Heading3"]
+            ))
+
+    # =========================================================
+    # ANEXO DE SALIDAS EXCLUIDAS
+    # =========================================================
+    elementos.append(PageBreak())
+    elementos.append(Paragraph("ANEXO - SALIDAS EXCLUIDAS", titulo))
+    elementos.append(Paragraph(
+        f"Total de salidas no consideradas: {reporte['total_salidas_excluidas']}. "
+        "Estos registros no se utilizaron para calcular los pedidos habituales.",
+        estilos["Normal"]
+    ))
+    elementos.append(Spacer(1, 12))
+
+    filas_excluidas = [encabezado_tabla([
+        "ID", "Fecha", "Destino", "Nota", "Motivo de exclusión"
+    ])]
+
+    for salida in reporte["salidas_excluidas"]:
+        filas_excluidas.append([
+            str(salida["id"]),
+            salida["fecha"].strftime("%d/%m/%Y %H:%M"),
+            Paragraph(escape(salida["destino"]), celda),
+            Paragraph(escape(salida["nota"]), celda),
+            Paragraph(escape(salida["motivo"]), celda)
+        ])
+
+    elementos.append(crear_tabla(
+        filas_excluidas,
+        [ancho * p for p in (0.07, 0.16, 0.12, 0.39, 0.26)]
+    ))
+
+    # =========================================================
+    # ANEXO DE DETALLES EXCLUIDOS
+    # =========================================================
+    if reporte["detalles_excluidos"]:
+        elementos.append(PageBreak())
+        elementos.append(Paragraph("ANEXO - DETALLES EXCLUIDOS", titulo))
+        elementos.append(Paragraph(
+            "Productos que no se utilizaron por pertenecer a catálogos "
+            "especiales, presentaciones no permitidas o cantidades no positivas.",
+            estilos["Normal"]
+        ))
+        elementos.append(Spacer(1, 12))
+
+        filas_detalles = [encabezado_tabla([
+            "Detalle", "Salida", "Producto", "Presentación", "Cantidad", "Motivo"
+        ])]
+
+        for detalle in reporte["detalles_excluidos"]:
+            filas_detalles.append([
+                str(detalle["id"]),
+                str(detalle["salida_id"]),
+                Paragraph(escape(detalle["producto"]), celda),
+                Paragraph(escape(detalle["presentacion"]), celda),
+                numero(detalle["cantidad"]),
+                Paragraph(escape(detalle["motivo"]), celda)
+            ])
+
+        elementos.append(crear_tabla(
+            filas_detalles,
+            [ancho * p for p in (0.08, 0.08, 0.27, 0.13, 0.10, 0.34)]
+        ))
+
+    # =========================================================
+    # PIE DE PÁGINA
+    # =========================================================
+    def pie_pagina(canvas, doc):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 8)
+        canvas.setFillColor(colors.HexColor("#6c757d"))
+        canvas.drawString(10*mm, 7*mm, "OSMIT - Pedidos habituales por ruta")
+        canvas.drawRightString(A3[0] - 10*mm, 7*mm, f"Página {doc.page}")
+        canvas.restoreState()
+
+    documento.build(
+        elementos, onFirstPage=pie_pagina, onLaterPages=pie_pagina
+    )
+
+    buffer.seek(0)
+    respuesta = HttpResponse(buffer.getvalue(), content_type="application/pdf")
+    respuesta["Content-Disposition"] = (
+        f'attachment; filename="pedidos_habituales_{inicio}_{fin}.pdf"'
+    )
+    return respuesta

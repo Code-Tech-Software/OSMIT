@@ -3503,7 +3503,7 @@ def registrar_dispositivo(request):
 
     Presenta el formulario de registro y procesa los datos enviados
     mediante POST. Cuando el formulario es válido, genera una credencial
-    aleatoria y segura utilizando secrets.token_urlsafe.
+    aleatoria de 16 caracteres utilizando secrets.choice.
 
     Almacena únicamente el hash de la credencial en la base de datos
     mediante make_password, evitando guardar su valor original.
@@ -3521,7 +3521,9 @@ def registrar_dispositivo(request):
 
     Notes:
         - Solo los administradores autenticados pueden acceder.
-        - La credencial se genera con 32 bytes aleatorios.
+        - La credencial contiene 16 caracteres aleatorios.
+        - Utiliza únicamente letras mayúsculas y números.
+        - Excluye caracteres que pueden confundirse visualmente.
         - La credencial original no se almacena en la base de datos.
     """
     if request.method == "POST":
@@ -3530,33 +3532,24 @@ def registrar_dispositivo(request):
         if form.is_valid():
             dispositivo = form.save(commit=False)
 
-            # Generar credencial única para el dispositivo
-            credencial = secrets.token_urlsafe(32)
+            # Generar credencial aleatoria para el dispositivo
+            caracteres = "ABCDEFGHJKMNPQRSTUVWXYZ123456789"
+            credencial = "".join(secrets.choice(caracteres) for _ in range(16))
 
             # Guardar únicamente el hash en la base de datos
             dispositivo.credencial_hash = make_password(credencial)
-
             dispositivo.save()
 
-            return render(
-                request,
-                "appMovil/dispositivos/credencial.html",
-                {
-                    "dispositivo": dispositivo,
-                    "credencial": credencial,
-                }
-            )
-
+            return render(request, "appMovil/dispositivos/credencial.html", {
+                "dispositivo": dispositivo,
+                "credencial": credencial,
+            })
     else:
         form = DispositivoForm()
 
-    return render(
-        request,
-        "appMovil/dispositivos/registrar_dispositivo.html",
-        {
-            "form": form
-        }
-    )
+    return render(request, "appMovil/dispositivos/registrar_dispositivo.html", {
+        "form": form
+    })
 
 @login_required
 @solo_administrador

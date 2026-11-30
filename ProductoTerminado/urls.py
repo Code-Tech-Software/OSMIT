@@ -52,6 +52,8 @@ urlpatterns = [
     path("reportes/semanal-rutas/", views.reporte_semanal_rutas_html, name="reporte_semanal_rutas_html"),
     path("reportes/semanal-rutas/pdf/", views.reporte_semanal_rutas_pdf, name="reporte_semanal_rutas_pdf"),
 
+    path("reportes/pedidos-habituales/pdf/",views.reporte_pedidos_habituales_pdf,name="reporte_pedidos_habituales_pdf"),
+
     # DASBOAR
 
     path('api/stock_productos/', views.stock_productos),

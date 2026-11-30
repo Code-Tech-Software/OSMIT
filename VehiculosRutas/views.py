@@ -66,6 +66,39 @@ def listar_vehiculos(request):
 def agregar_vehiculo(request):
     """
     Permite agregar un nuevo vehículo.
+
+    Muestra un fromulario para capturar la informacion del vehiculo.
+    Al recibir una solicitud POST, procesa los datos y archivos
+    enviados mediante VehiculoForm.
+
+    Si el formulario es valido, guarda el nuevo vehiculo en la base
+    de datos, muestra una notificacion de exito y redirige al listado}
+    de vehiculos.
+    Si existen erroresde validacion, vuelve a mostrar el formulario 
+    con los datos capturados para permitir su correcion.
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que contiene
+            los datos y archivos necesarios para registrar un vehículo.
+
+    Returns:
+        HttpResponse: Renderiza el template
+            VehiculosRutas/vehiculos/agregar_vehiculo.html con el
+            formulario de registro o los errores de validación.
+        HttpResponseRedirect: Redirige al listado de vehículos cuando
+            el registro se completa correctamente.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Utiliza VehiculoForm para validar los datos recibidos.
+        - Procesa los datos enviados mediante request.POST.
+        - Permite recibir archivos mediante request.FILES.
+        - Solo guarda el vehículo cuando el formulario es válido.
+        - Crea un nuevo registro mediante form.save().
+        - Muestra una notificación de éxito después del registro.
+        - No modifica ni elimina vehículos existentes.
+        - No asigna directamente rutas ni minibodegas al vehículo.
+        - No utiliza una transacción atómica explícita.
     """
     if request.method == 'POST':
         form = VehiculoForm(request.POST, request.FILES)
@@ -81,7 +114,42 @@ def agregar_vehiculo(request):
 @login_required
 def editar_vehiculo(request, pk):
     """
-    Permite editar un vehículo existente.
+    Permite consultar y actuliazar la informacion de un vehiculo
+    existente en el sistema.
+    Obtiene el vehiculo correspondiente al identificador proporcionado
+    y carga su informacion actual mediante vehiculoForm.
+    Al recibir una solicitud POST, procesa y valida los datos y
+    archivos enviados. Si el formulario es valido, guarda los cambios,
+    muestra una notificacion de exito y redirige al lsiatdo de vehiculos.
+    Si existen errores de validacion, vuelve a mostrar el formulario
+    con los datos capturados para permitir su correción.
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que contiene
+            los datos y archivos necesarios para actualizar el vehículo.
+        pk (int): Identificador del vehículo que se desea modificar.
+
+    Returns:
+        HttpResponse: Renderiza el template
+            VehiculosRutas/vehiculos/editar_vehiculo.html con el
+            formulario de edición o los errores de validación.
+        HttpResponseRedirect: Redirige al listado de vehículos cuando
+            la actualización se completa correctamente.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Utiliza get_object_or_404() para obtener el vehículo.
+        - Devuelve HTTP 404 si el vehículo solicitado no existe.
+        - Utiliza VehiculoForm para validar los datos recibidos.
+        - Procesa los datos enviados mediante request.POST.
+        - Permite recibir archivos mediante request.FILES.
+        - Utiliza instance=vehiculo para actualizar el registro existente.
+        - Solo guarda los cambios cuando el formulario es válido.
+        - Muestra una notificación de éxito después de la actualización.
+        - Permite editar vehículos activos e inactivos.
+        - No crea nuevos vehículos ni elimina los existentes.
+        - No modifica directamente las rutas ni minibodegas asociadas.
+        - No utiliza una transacción atómica explícita.
     """
     vehiculo = get_object_or_404(Vehiculo, pk=pk)
     if request.method == 'POST':
@@ -98,7 +166,35 @@ def editar_vehiculo(request, pk):
 @login_required
 def eliminar_vehiculo(request, pk):
     """
-    Elimina lógicamente un vehículo cambiando su estado a False.
+    Realiza la eliminacion logica de un vehiculo registrado en el sistema.
+    Obtiene el vehiculo correspondiente al identificador proporcionado
+    y modifica su campo estado a False, marcandolo como inactivo
+    sin eliminar fisicamente su registro de la base de datos.
+    Una vez guardado el cambio, muestra una notificacion de exito
+    y redirige al listado de vehiculos.
+    Args:
+        request (HttpRequest): Solicitud HTTP utilizada para ejecutar
+            la desactivación del vehículo.
+        pk (int): Identificador del vehículo que se desea desactivar.
+
+    Returns:
+        HttpResponseRedirect: Redirige al listado de vehículos
+            después de guardar correctamente la desactivación.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Utiliza get_object_or_404() para obtener el vehículo.
+        - Devuelve HTTP 404 si el vehículo solicitado no existe.
+        - Realiza una eliminación lógica mediante estado=False.
+        - Conserva el registro del vehículo en la base de datos.
+        - No comprueba si el vehículo ya se encuentra desactivado.
+        - No verifica si el vehículo tiene una ruta asignada.
+        - No modifica directamente las rutas ni minibodegas asociadas.
+        - Guarda los cambios mediante vehiculo.save().
+        - Muestra una notificación de éxito después de la desactivación.
+        - No restringe explícitamente el método HTTP de la solicitud.
+        - No utiliza una transacción atómica explícita.
     """
     vehiculo = get_object_or_404(Vehiculo, pk=pk)
     vehiculo.estado = False
@@ -111,21 +207,81 @@ def eliminar_vehiculo(request, pk):
 
 @login_required
 def listar_rutas(request):
+    """
+    Muestra el listado de rutas registrado en el sistema,
+    permitiendo consultar unicamente las actividades o todas las existentes.
+    Obtiene el parametro GET 'mostrar_todos' para determinar si deben
+    incluirse las rutas inactivas.De manera predeterminada, consulta
+    unicamente aquellas cuyo campo estado es igaul a True.
+    Args:
+        request (HttpRequest): Solicitud HTTP que puede contener
+            el parámetro 'mostrar_todos' con valor '1' para incluir
+            todas las rutas registradas.
 
+    Returns:
+        HttpResponse: Renderiza el template
+            VehiculosRutas/rutas/listar_rutas.html con los siguientes datos:
+            - rutas: Listado de rutas según el filtro aplicado.
+            - mostrar_todos: Valor booleano que indica si se incluyen
+              las rutas inactivas.
 
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Muestra únicamente las rutas activas de forma predeterminada.
+        - Permite consultar rutas activas e inactivas.
+        - Utiliza el campo estado para filtrar los registros.
+        - No establece un orden explícito para los resultados.
+        - No aplica paginación ni filtros adicionales.
+        - No modifica ni elimina registros de rutas.
+        - No modifica los vehículos, clientes ni minibodegas asociados.
+    """
     mostrar_todos = request.GET.get('mostrar_todos') == '1'
-
     if mostrar_todos:
         rutas = Ruta.objects.all()
     else:
         rutas = Ruta.objects.filter(estado=True)
-
 
     return render(request, 'VehiculosRutas/rutas/listar_rutas.html', {'rutas': rutas, 'mostrar_todos': mostrar_todos})
 
 
 @login_required
 def agregar_ruta(request):
+    """
+    Permite registrar una nueva ruta en el sistema.
+    Muestra un formulario para capturar la informacion de la ruta.
+    Al recibir una solicitud POST, procesa y valida los datos
+    enciados mediante RutaForm.
+    Si el fromulario es valido, guarda la nueva ruta en la base 
+    de datos, muestra una notificacion de exito y redirige al 
+    listado de rutas.
+    Si existen errores de validacion, vuelve a mostrar el formulario
+    con los datos capturados para permitir su correcion.
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que contiene
+            los datos necesarios para registrar una nueva ruta.
+
+    Returns:
+        HttpResponse: Renderiza el template
+            VehiculosRutas/rutas/agregar_ruta.html con el formulario
+            de registro o los errores de validación.
+        HttpResponseRedirect: Redirige al listado de rutas cuando
+            el registro se completa correctamente.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Utiliza RutaForm para validar los datos recibidos.
+        - Procesa los datos enviados mediante request.POST.
+        - Muestra un formulario vacío cuando la solicitud no es POST.
+        - Solo guarda la ruta cuando el formulario es válido.
+        - Crea un nuevo registro mediante form.save().
+        - Muestra una notificación de éxito después del registro.
+        - No modifica ni elimina rutas existentes.
+        - No procesa archivos adjuntos mediante request.FILES.
+        - No crea directamente vehículos, clientes ni minibodegas.
+        - No utiliza una transacción atómica explícita.
+    """
     if request.method == 'POST':
         form = RutaForm(request.POST)
         if form.is_valid():
@@ -139,6 +295,44 @@ def agregar_ruta(request):
 
 @login_required
 def editar_ruta(request, pk):
+    """
+    Permite consultar y actualizarla informacion de una ruta
+    existente en el sistema.
+    Obtiene la ruta correspondinte al identificador proporcionado
+    y carga su informacion actual mediante RutaForm.
+    Al recibir una solicitud POST, procesa y valida los datos
+    enciados.Si el formulario es valido, guarda los cambios,
+    Muestra una notificacion de exito y redirige al listado de rutas.
+    Si existen errores de validadcion, vuelve a mostara el formulario
+    con los datos capturados para permitir su corrección.
+    Args:
+        request (HttpRequest): Solicitud HTTP GET o POST que contiene
+            los datos necesarios para actualizar la ruta.
+        pk (int): Identificador de la ruta que se desea modificar.
+
+    Returns:
+        HttpResponse: Renderiza el template
+            VehiculosRutas/rutas/editar_ruta.html con el formulario
+            de edición o los errores de validación.
+        HttpResponseRedirect: Redirige al listado de rutas cuando
+            la actualización se completa correctamente.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Utiliza get_object_or_404() para obtener la ruta.
+        - Devuelve HTTP 404 si la ruta solicitada no existe.
+        - Utiliza RutaForm para validar los datos recibidos.
+        - Procesa los datos enviados mediante request.POST.
+        - Utiliza instance=ruta para actualizar el registro existente.
+        - Solo guarda los cambios cuando el formulario es válido.
+        - Muestra una notificación de éxito después de la actualización.
+        - Permite editar rutas activas e inactivas.
+        - No crea nuevas rutas ni elimina las existentes.
+        - No procesa archivos adjuntos mediante request.FILES.
+        - No modifica directamente los clientes ni minibodegas asociados.
+        - No utiliza una transacción atómica explícita.
+    """  
     ruta = get_object_or_404(Ruta, pk=pk)
     if request.method == 'POST':
         form = RutaForm(request.POST, instance=ruta)
@@ -153,6 +347,40 @@ def editar_ruta(request, pk):
 
 @login_required
 def eliminar_ruta(request, pk):
+    """
+    Realiza la eliminacion logica de una ruta registrada en el sistema.
+    Obtiene la ruta correspondiente al identificador proporcionado
+    y modifica su campo estado a False, marcandola como inactiva
+    sin eliminar fisicamente su registro de la base de datos.
+    U   na vez guardadoel cambio, muestra una notificacion de exito
+    y redirige al listado de rutas.
+    Una vez guardado el cambio,Muestra una notificacion de exito
+    y redirige al listado de rutas.
+    Args:
+        request (HttpRequest): Solicitud HTTP utilizada para ejecutar
+            la desactivación de la ruta.
+        pk (int): Identificador de la ruta que se desea desactivar.
+
+    Returns:
+        HttpResponseRedirect: Redirige al listado de rutas
+            después de guardar correctamente la desactivación.
+
+    Notes:
+        - Requiere que el usuario esté autenticado.
+        - No tiene restricciones de roles específicas.
+        - Utiliza get_object_or_404() para obtener la ruta.
+        - Devuelve HTTP 404 si la ruta solicitada no existe.
+        - Realiza una eliminación lógica mediante estado=False.
+        - Conserva el registro de la ruta en la base de datos.
+        - No comprueba si la ruta ya se encuentra desactivada.
+        - No verifica si existen clientes o repartidores asignados.
+        - No verifica si la ruta tiene una minibodega activa.
+        - No modifica directamente los registros asociados a la ruta.
+        - Guarda los cambios mediante ruta.save().
+        - Muestra una notificación de éxito después de la desactivación.
+        - No restringe explícitamente el método HTTP de la solicitud.
+        - No utiliza una transacción atómica explícita.
+    """
     ruta = get_object_or_404(Ruta, pk=pk)
     ruta.estado = False
     ruta.save()
@@ -167,6 +395,19 @@ from django.urls import reverse
 
 @login_required
 def agregar_cliente(request):
+    """
+    Permite registrar un nuevo vliente junto con su configuracion 
+    de dias y ordenes de visita.
+    Inicializa una instancia de cliente y utiliza ClienteForm para 
+    capturar sus datos generales, mientras que ClienteDiasVisitaFormSet
+    permite configurar los dias, frecuencias y ordenes de visita.
+    Al recibir una solicitud POST , valida el formulario principal
+    y asigna temporalmente la ruta y el estado del cliente antes
+    de validar el Formset de dias de visita.
+    Si ambos formularios soj validos, guarda el cleinte y su 
+    configuracion de vistas dentro de una transaccion atomica,
+    ut5ilizando guardar_vistas_reordenads() 
+    """
     cliente = Cliente()
     if request.method == 'POST':
         form = ClienteForm(request.POST, request.FILES, instance=cliente)
