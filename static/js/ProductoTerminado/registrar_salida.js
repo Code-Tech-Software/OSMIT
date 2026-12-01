@@ -62,12 +62,88 @@ $(document).ready(function () {
         window.addEventListener('scroll', sincronizarHeaderPT, { passive: true });
     }
 
-    // Evitar cambios accidentales en cantidades por scroll o flechas del teclado
+    // Evitar cambios accidentales en cantidades por scroll
     tablaProductos.addEventListener('wheel', function (e) {
         if (e.target.matches('input.cantidad-input')) e.target.blur();
     }, { passive: true });
+
+    // Seleccionar automáticamente la cantidad al entrar en una celda
+    tablaProductos.addEventListener('focusin', function (e) {
+        if (e.target.matches('input.cantidad-input')) {
+            e.target.select();
+        }
+    });
+
+    // Navegación mediante teclado estilo Excel
     tablaProductos.addEventListener('keydown', function (e) {
-        if (e.target.matches('input.cantidad-input') && ['ArrowUp', 'ArrowDown'].includes(e.key)) e.preventDefault();
+        const input = e.target;
+        if (!input.matches('input.cantidad-input')) return;
+
+        const teclas = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'];
+        if (!teclas.includes(e.key)) return;
+
+        e.preventDefault();
+
+        const celda = input.closest('td');
+        const fila = celda.closest('tr');
+        const filas = Array.from(tablaProductos.tBodies[0].rows);
+
+        let indiceFila = filas.indexOf(fila);
+        let indiceColumna = celda.cellIndex;
+        let direccionFila = 0;
+        let direccionColumna = 0;
+
+        switch (e.key) {
+            case 'ArrowUp':
+                direccionFila = -1;
+                break;
+            case 'ArrowDown':
+                direccionFila = 1;
+                break;
+            case 'ArrowLeft':
+                direccionColumna = -1;
+                break;
+            case 'ArrowRight':
+                direccionColumna = 1;
+                break;
+            case 'Enter':
+                direccionFila = e.shiftKey ? -1 : 1;
+                break;
+        }
+
+        // Buscar la siguiente celda disponible
+        while (true) {
+            indiceFila += direccionFila;
+            indiceColumna += direccionColumna;
+
+            if (indiceFila < 0 || indiceFila >= filas.length) break;
+
+            const filaDestino = filas[indiceFila];
+
+            if (indiceColumna < 1 || indiceColumna >= filaDestino.cells.length) break;
+
+            const celdaDestino = filaDestino.cells[indiceColumna];
+            const inputDestino = celdaDestino.querySelector(
+                'input.cantidad-input:not(:disabled):not([readonly])'
+            );
+
+            if (inputDestino && inputDestino.getClientRects().length > 0) {
+                inputDestino.focus();
+                inputDestino.select();
+                break;
+            }
+        }
+    });
+
+    // Limpiar la cantidad mediante la tecla Supr
+    tablaProductos.addEventListener('keydown', function (e) {
+        if (!e.target.matches('input.cantidad-input')) return;
+
+        if (e.key === 'Delete') {
+            e.preventDefault();
+            e.target.value = '';
+            e.target.dispatchEvent(new Event('input', { bubbles: true }));
+        }
     });
 
     // Cambio de orden de productos
@@ -94,7 +170,7 @@ $(document).ready(function () {
     destinoSelect?.addEventListener('change', toggleRutaRequisito);
     toggleRutaRequisito();
 
-    // Actualización automática del stock cada 5 segundos
+    // Actualización automática del stock cada 10 segundos
     let actualizandoStockPT = false;
     async function actualizarStockPT() {
         if (actualizandoStockPT) return;
@@ -144,7 +220,7 @@ $(document).ready(function () {
         }
     }
     actualizarStockPT();
-    setInterval(actualizarStockPT, 5000);
+    setInterval(actualizarStockPT, 10000);
 
     // Evitar cantidades negativas y envío accidental con Enter
     form.addEventListener('keydown', function (e) {
@@ -233,7 +309,6 @@ $(document).ready(function () {
     let registrandoSalida = false;
     let comprobandoAdvertencia = false;
 
-    
 
     confirmSubmit.addEventListener('click', async function () {
         if (registrandoSalida || comprobandoAdvertencia) return;

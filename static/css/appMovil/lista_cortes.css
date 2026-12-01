@@ -1,4 +1,3 @@
-
 /* =========================================================
    LISTA DE CORTES - ESTILOS GENERALES
    ========================================================= */
@@ -8,13 +7,16 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
 #listaCortesMinibodega #cortesTable {
     width: 100%;
 }
+
 #listaCortesMinibodega #cortesTable th,
 #listaCortesMinibodega #cortesTable td {
     vertical-align: middle;
 }
+
 #listaCortesMinibodega #cortesTable td:last-child {
     white-space: nowrap;
 }
@@ -22,93 +24,138 @@
 /* =========================================================
    MODO OSCURO - TARJETAS Y FILTROS
    ========================================================= */
-body.dark-mode #listaCortesMinibodega .custom-card {
-    background-color: #242424 !important;
-    color: #e9ecef !important;
-    border-color: #444 !important;
+html[data-bs-theme="dark"] #listaCortesMinibodega .custom-card {
+    background-color: var(--color-surface) !important;
+    color: var(--color-text-primary) !important;
+    border-color: var(--color-border) !important;
 }
-body.dark-mode #listaCortesMinibodega .form-label,
-body.dark-mode #listaCortesMinibodega h5 {
-    color: #e9ecef !important;
+
+html[data-bs-theme="dark"] #listaCortesMinibodega .form-label,
+html[data-bs-theme="dark"] #listaCortesMinibodega h5 {
+    color: var(--color-text-primary) !important;
 }
-body.dark-mode #listaCortesMinibodega .text-secondary,
-body.dark-mode #listaCortesMinibodega .text-muted {
-    color: #adb5bd !important;
+
+html[data-bs-theme="dark"] #listaCortesMinibodega .text-secondary,
+html[data-bs-theme="dark"] #listaCortesMinibodega .text-muted {
+    color: var(--color-text-secondary) !important;
 }
-body.dark-mode #listaCortesMinibodega .form-control {
-    background-color: #303030 !important;
-    color: #f8f9fa !important;
-    border-color: #555 !important;
+
+html[data-bs-theme="dark"] #listaCortesMinibodega .form-control,
+html[data-bs-theme="dark"] #listaCortesMinibodega .form-select {
+    background-color: var(--user-bg-color) !important;
+    color: var(--color-text-primary) !important;
+    border-color: var(--color-border) !important;
     color-scheme: dark;
 }
-body.dark-mode #listaCortesMinibodega .form-control:focus {
+
+html[data-bs-theme="dark"] #listaCortesMinibodega .form-control:focus,
+html[data-bs-theme="dark"] #listaCortesMinibodega .form-select:focus {
     border-color: #6ea8fe !important;
-    box-shadow: 0 0 0 0.2rem rgba(110,168,254,0.15);
+    box-shadow: 0 0 0 0.2rem rgba(110, 168, 254, 0.15);
+}
+
+html[data-bs-theme="dark"] #listaCortesMinibodega .form-control::placeholder {
+    color: var(--color-text-secondary) !important;
 }
 
 /* =========================================================
    MODO OSCURO - DATATABLES
    ========================================================= */
-body.dark-mode #listaCortesMinibodega .dt-container {
-    color: #e9ecef !important;
+html[data-bs-theme="dark"] #listaCortesMinibodega .dt-container {
+    color: var(--color-text-primary) !important;
 }
-body.dark-mode #listaCortesMinibodega .dt-container .dt-input {
-    background-color: #303030 !important;
-    color: #f8f9fa !important;
-    border: 1px solid #555 !important;
+
+html[data-bs-theme="dark"] #listaCortesMinibodega .dt-container .dt-input {
+    background-color: var(--user-bg-color) !important;
+    color: var(--color-text-primary) !important;
+    border: 1px solid var(--color-border) !important;
 }
-body.dark-mode #listaCortesMinibodega .dt-container .dt-info,
-body.dark-mode #listaCortesMinibodega .dt-container .dt-length,
-body.dark-mode #listaCortesMinibodega .dt-container .dt-search {
-    color: #dee2e6 !important;
+
+html[data-bs-theme="dark"] #listaCortesMinibodega .dt-container .dt-input:focus {
+    border-color: #6ea8fe !important;
+    outline: none;
 }
-body.dark-mode #listaCortesMinibodega .dt-container .dt-paging .dt-paging-button {
-    color: #e9ecef !important;
-    background: #303030 !important;
-    border: 1px solid #444 !important;
+
+html[data-bs-theme="dark"] #listaCortesMinibodega .dt-container .dt-input::placeholder {
+    color: var(--color-text-secondary) !important;
 }
-body.dark-mode #listaCortesMinibodega .dt-container .dt-paging .dt-paging-button:hover:not(.disabled) {
-    background: #454545 !important;
-    color: #fff !important;
+
+html[data-bs-theme="dark"] #listaCortesMinibodega .dt-container .dt-info,
+html[data-bs-theme="dark"] #listaCortesMinibodega .dt-container .dt-length,
+html[data-bs-theme="dark"] #listaCortesMinibodega .dt-container .dt-search {
+    color: var(--color-text-secondary) !important;
 }
-body.dark-mode #listaCortesMinibodega .dt-container .dt-paging .dt-paging-button.current {
-    background: #495057 !important;
-    color: #fff !important;
+
+html[data-bs-theme="dark"] #listaCortesMinibodega .dt-container .dt-paging .dt-paging-button {
+    color: var(--color-text-primary) !important;
+    background: var(--user-bg-color) !important;
+    border: 1px solid var(--color-border) !important;
+}
+
+html[data-bs-theme="dark"] #listaCortesMinibodega .dt-container .dt-paging .dt-paging-button:hover:not(.disabled) {
+    background: var(--color-border) !important;
+    color: var(--color-text-primary) !important;
+}
+
+html[data-bs-theme="dark"] #listaCortesMinibodega .dt-container .dt-paging .dt-paging-button.current {
+    background: var(--color-border) !important;
+    color: var(--color-text-primary) !important;
+}
+
+html[data-bs-theme="dark"] #listaCortesMinibodega .dt-container .dt-paging .dt-paging-button.disabled {
+    background: transparent !important;
+    color: var(--color-text-secondary) !important;
+    border-color: transparent !important;
+    opacity: 0.5;
 }
 
 /* =========================================================
    MODO OSCURO - TABLA
    ========================================================= */
-body.dark-mode #listaCortesMinibodega #cortesTable {
-    --bs-table-bg: #242424;
-    --bs-table-color: #e9ecef;
-    --bs-table-border-color: #444;
-    --bs-table-striped-bg: #303030;
-    --bs-table-striped-color: #e9ecef;
-    --bs-table-hover-bg: #383838;
-    --bs-table-hover-color: #fff;
-    background-color: #242424 !important;
-    color: #e9ecef !important;
-    border-color: #444 !important;
+html[data-bs-theme="dark"] #listaCortesMinibodega #cortesTable {
+    --bs-table-bg: var(--color-surface);
+    --bs-table-color: var(--color-text-primary);
+    --bs-table-border-color: var(--color-border);
+    --bs-table-striped-bg: var(--color-bg);
+    --bs-table-striped-color: var(--color-text-primary);
+    --bs-table-hover-bg: var(--user-bg-color);
+    --bs-table-hover-color: var(--color-text-primary);
+
+    background-color: var(--color-surface) !important;
+    color: var(--color-text-primary) !important;
+    border-color: var(--color-border) !important;
 }
-body.dark-mode #listaCortesMinibodega #cortesTable thead th {
-    background-color: #303030 !important;
-    color: #f8f9fa !important;
-    border-color: #444 !important;
+
+html[data-bs-theme="dark"] #listaCortesMinibodega #cortesTable thead th {
+    background-color: var(--user-bg-color) !important;
+    color: var(--color-text-primary) !important;
+    border-color: var(--color-border) !important;
 }
-body.dark-mode #listaCortesMinibodega #cortesTable tbody td {
-    background-color: var(--bs-table-bg) !important;
-    color: #e9ecef !important;
-    border-color: #444 !important;
+
+html[data-bs-theme="dark"] #listaCortesMinibodega #cortesTable tbody td {
+    background-color: var(--color-surface) !important;
+    color: var(--color-text-primary) !important;
+    border-color: var(--color-border) !important;
+    box-shadow: none !important;
 }
-body.dark-mode #listaCortesMinibodega #cortesTable tbody tr:nth-of-type(odd) td {
-    background-color: #303030 !important;
+
+html[data-bs-theme="dark"] #listaCortesMinibodega #cortesTable tbody tr:nth-of-type(odd) td {
+    background-color: var(--color-bg) !important;
 }
-body.dark-mode #listaCortesMinibodega #cortesTable .badge {
+
+html[data-bs-theme="dark"] #listaCortesMinibodega #cortesTable tbody tr:hover td {
+    background-color: var(--user-bg-color) !important;
+}
+
+/* =========================================================
+   MODO OSCURO - BADGES DE ESTADO
+   ========================================================= */
+html[data-bs-theme="dark"] #listaCortesMinibodega #cortesTable .badge {
     color: inherit;
 }
-body.dark-mode #listaCortesMinibodega #cortesTable .badge.bg-warning,
-body.dark-mode #listaCortesMinibodega #cortesTable .badge.bg-info {
+
+html[data-bs-theme="dark"] #listaCortesMinibodega #cortesTable .badge.bg-warning,
+html[data-bs-theme="dark"] #listaCortesMinibodega #cortesTable .badge.bg-info {
     color: #212529 !important;
 }
 
@@ -119,6 +166,7 @@ body.dark-mode #listaCortesMinibodega #cortesTable .badge.bg-info {
     #listaCortesMinibodega .custom-card {
         padding: 15px;
     }
+
     #listaCortesMinibodega #cortesTable {
         font-size: 0.875rem;
     }

@@ -1,0 +1,413 @@
+/* =========================================================
+   REALIZAR CORTE - ESTILOS GENERALES
+   ========================================================= */
+#realizarCorteMinibodega {
+    min-width: 0;
+}
+
+#realizarCorteMinibodega .card {
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+#realizarCorteMinibodega .card-header,
+#realizarCorteMinibodega .card-footer {
+    padding: 15px 20px;
+}
+
+#realizarCorteMinibodega .card-body {
+    padding: 20px;
+}
+
+#realizarCorteMinibodega .encabezado-corte h2 {
+    margin-bottom: 5px;
+}
+
+#realizarCorteMinibodega .informacion-minibodega p {
+    margin-bottom: 0;
+    overflow-wrap: anywhere;
+}
+
+#realizarCorteMinibodega .informacion-minibodega strong {
+    display: block;
+    margin-bottom: 4px;
+}
+
+#realizarCorteMinibodega .encabezado-inventario {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+#realizarCorteMinibodega .acciones-corte {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+/* =========================================================
+   TABLA DE INVENTARIO
+   ========================================================= */
+#realizarCorteMinibodega #tablaCorte {
+    width: 100%;
+    margin-bottom: 0;
+}
+
+#realizarCorteMinibodega #tablaCorte th,
+#realizarCorteMinibodega #tablaCorte td {
+    vertical-align: middle;
+}
+
+#realizarCorteMinibodega #tablaCorte th {
+    white-space: nowrap;
+}
+
+#realizarCorteMinibodega .celda-precio,
+#realizarCorteMinibodega .celda-stock-teorico,
+#realizarCorteMinibodega .celda-stock-real {
+    text-align: center;
+}
+
+#realizarCorteMinibodega .celda-stock-real {
+    width: 150px;
+}
+
+#realizarCorteMinibodega .celda-stock-real input {
+    min-width: 85px;
+    text-align: center;
+    font-weight: 600;
+}
+
+#realizarCorteMinibodega .form-check-input,
+#realizarCorteMinibodega .form-check-label {
+    cursor: pointer;
+}
+
+#realizarCorteMinibodega #observaciones {
+    resize: vertical;
+}
+
+/* =========================================================
+   MODO OSCURO - TARJETAS
+   ========================================================= */
+html[data-bs-theme="dark"] #realizarCorteMinibodega {
+    color: var(--color-text-primary);
+}
+
+html[data-bs-theme="dark"] #realizarCorteMinibodega .card {
+    background-color: var(--color-surface) !important;
+    color: var(--color-text-primary) !important;
+    border-color: var(--color-border) !important;
+}
+
+html[data-bs-theme="dark"] #realizarCorteMinibodega .card-header,
+html[data-bs-theme="dark"] #realizarCorteMinibodega .card-footer {
+    background-color: var(--user-bg-color) !important;
+    color: var(--color-text-primary) !important;
+    border-color: var(--color-border) !important;
+}
+
+html[data-bs-theme="dark"] #realizarCorteMinibodega .card-body {
+    background-color: var(--color-surface) !important;
+}
+
+html[data-bs-theme="dark"] #realizarCorteMinibodega .text-muted,
+html[data-bs-theme="dark"] #realizarCorteMinibodega .text-secondary {
+    color: var(--color-text-secondary) !important;
+}
+
+/* =========================================================
+   MODO OSCURO - CAMPOS DEL FORMULARIO
+   ========================================================= */
+html[data-bs-theme="dark"] #realizarCorteMinibodega .form-control {
+    background-color: var(--user-bg-color) !important;
+    color: var(--color-text-primary) !important;
+    border-color: var(--color-border) !important;
+    color-scheme: dark;
+}
+
+html[data-bs-theme="dark"] #realizarCorteMinibodega .form-control:focus {
+    border-color: #6ea8fe !important;
+    box-shadow: 0 0 0 0.2rem rgba(110, 168, 254, 0.15);
+}
+
+html[data-bs-theme="dark"] #realizarCorteMinibodega .form-control::placeholder {
+    color: var(--color-text-secondary) !important;
+}
+
+/* =========================================================
+   MODO OSCURO - TABLA
+   ========================================================= */
+html[data-bs-theme="dark"] #realizarCorteMinibodega #tablaCorte {
+    --bs-table-bg: var(--color-surface);
+    --bs-table-color: var(--color-text-primary);
+    --bs-table-border-color: var(--color-border);
+    --bs-table-striped-bg: var(--color-bg);
+    --bs-table-striped-color: var(--color-text-primary);
+    --bs-table-hover-bg: var(--user-bg-color);
+    --bs-table-hover-color: var(--color-text-primary);
+
+    background-color: var(--color-surface) !important;
+    color: var(--color-text-primary) !important;
+    border-color: var(--color-border) !important;
+}
+
+html[data-bs-theme="dark"] #realizarCorteMinibodega #tablaCorte thead th {
+    background-color: var(--user-bg-color) !important;
+    color: var(--color-text-primary) !important;
+    border-color: var(--color-border) !important;
+}
+
+html[data-bs-theme="dark"] #realizarCorteMinibodega #tablaCorte tbody td {
+    background-color: var(--color-surface) !important;
+    color: var(--color-text-primary) !important;
+    border-color: var(--color-border) !important;
+    box-shadow: none !important;
+}
+
+html[data-bs-theme="dark"] #realizarCorteMinibodega #tablaCorte tbody tr:nth-of-type(odd) td {
+    background-color: var(--color-bg) !important;
+}
+
+html[data-bs-theme="dark"] #realizarCorteMinibodega #tablaCorte tbody tr:hover td {
+    background-color: var(--user-bg-color) !important;
+}
+
+/* =========================================================
+   RESPONSIVE - TABLETAS
+   ========================================================= */
+@media (max-width: 1199.98px) {
+    #realizarCorteMinibodega .card-body {
+        padding: 15px;
+    }
+
+    #realizarCorteMinibodega .card-header,
+    #realizarCorteMinibodega .card-footer {
+        padding: 12px 15px;
+    }
+
+    #realizarCorteMinibodega #tablaCorte {
+        font-size: 0.875rem;
+    }
+
+    #realizarCorteMinibodega #tablaCorte th,
+    #realizarCorteMinibodega #tablaCorte td {
+        padding: 8px;
+    }
+
+    #realizarCorteMinibodega .celda-stock-real {
+        width: 110px;
+    }
+
+    #realizarCorteMinibodega .celda-stock-real input {
+        min-width: 75px;
+        min-height: 42px;
+    }
+}
+
+/* =========================================================
+   RESPONSIVE - CELULARES Y TABLETAS VERTICALES
+   ========================================================= */
+@media (max-width: 767.98px) {
+    #realizarCorteMinibodega {
+        padding-left: 0;
+        padding-right: 0;
+    }
+
+    #realizarCorteMinibodega .encabezado-corte h2 {
+        font-size: 1.4rem;
+    }
+
+    #realizarCorteMinibodega .informacion-minibodega {
+        font-size: 0.875rem;
+    }
+
+    #realizarCorteMinibodega .contenedor-tabla-corte {
+        overflow: visible;
+    }
+
+    #realizarCorteMinibodega #tablaCorte,
+    #realizarCorteMinibodega #tablaCorte tbody {
+        display: block;
+        width: 100%;
+        border: none !important;
+        background-color: transparent !important;
+    }
+
+    /* Ocultar visualmente los encabezados de la tabla */
+    #realizarCorteMinibodega #tablaCorte thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    /* Convertir cada fila en una tarjeta */
+    #realizarCorteMinibodega #tablaCorte tbody tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        padding: 14px;
+        margin-bottom: 12px;
+        border: 1px solid var(--color-border);
+        border-radius: 8px;
+        background-color: var(--color-surface);
+    }
+
+    #realizarCorteMinibodega #tablaCorte tbody td {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 4px;
+        padding: 0;
+        border: none !important;
+        background-color: transparent !important;
+        box-shadow: none !important;
+        text-align: left;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    /* Etiquetas de las columnas */
+    #realizarCorteMinibodega #tablaCorte tbody td[data-label]::before {
+        content: attr(data-label);
+        font-size: 0.75rem;
+        font-weight: 500;
+        color: var(--color-text-secondary);
+    }
+
+    /* Nombre del producto */
+    #realizarCorteMinibodega .celda-producto {
+        grid-column: 1 / -1;
+        font-size: 1rem;
+        font-weight: 600;
+        color: var(--color-text-primary);
+    }
+
+    #realizarCorteMinibodega .celda-producto::before {
+        display: none;
+    }
+
+    /* Presentación y precio */
+    #realizarCorteMinibodega .celda-presentacion,
+    #realizarCorteMinibodega .celda-precio {
+        font-size: 0.875rem;
+    }
+
+    #realizarCorteMinibodega .celda-precio {
+        text-align: right !important;
+    }
+
+    /* Stock teórico y real */
+    #realizarCorteMinibodega #tablaCorte tbody .celda-stock-teorico,
+    #realizarCorteMinibodega #tablaCorte tbody .celda-stock-real {
+        padding-top: 10px;
+        border-top: 1px solid var(--color-border) !important;
+    }
+
+    #realizarCorteMinibodega .celda-stock-teorico {
+        font-size: 1.25rem;
+        font-weight: 600;
+    }
+
+    #realizarCorteMinibodega .celda-stock-real {
+        width: 100%;
+    }
+
+    #realizarCorteMinibodega .celda-stock-real input {
+        width: 100%;
+        min-width: 0;
+        min-height: 45px;
+        font-size: 1rem;
+    }
+
+    /* Fila sin productos */
+    #realizarCorteMinibodega #tablaCorte tbody .fila-vacia {
+        display: block;
+    }
+
+    #realizarCorteMinibodega #tablaCorte tbody .fila-vacia td {
+        display: block;
+        text-align: center;
+    }
+
+    /* Tarjetas de productos en modo oscuro */
+    html[data-bs-theme="dark"] #realizarCorteMinibodega #tablaCorte tbody tr {
+        background-color: var(--color-bg) !important;
+        border-color: var(--color-border) !important;
+    }
+
+    html[data-bs-theme="dark"] #realizarCorteMinibodega #tablaCorte tbody tr td,
+    html[data-bs-theme="dark"] #realizarCorteMinibodega #tablaCorte tbody tr:nth-of-type(odd) td,
+    html[data-bs-theme="dark"] #realizarCorteMinibodega #tablaCorte tbody tr:hover td {
+        background-color: transparent !important;
+    }
+
+    /* Resaltar el producto que se está capturando */
+    #realizarCorteMinibodega #tablaCorte tbody tr:focus-within {
+        border-color: #6ea8fe !important;
+    }
+}
+
+/* =========================================================
+   RESPONSIVE - CELULARES
+   ========================================================= */
+@media (max-width: 575.98px) {
+    #realizarCorteMinibodega .card-body {
+        padding: 12px;
+    }
+
+    #realizarCorteMinibodega .card-header,
+    #realizarCorteMinibodega .card-footer {
+        padding: 12px;
+    }
+
+    #realizarCorteMinibodega .encabezado-inventario {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+    }
+
+    #realizarCorteMinibodega .form-check-label {
+        font-size: 0.875rem;
+    }
+
+    #realizarCorteMinibodega .form-check-input {
+        width: 2.5rem;
+        height: 1.25rem;
+    }
+
+    #realizarCorteMinibodega .acciones-corte {
+        flex-direction: column-reverse;
+    }
+
+    #realizarCorteMinibodega .acciones-corte .btn {
+        width: 100%;
+        min-height: 44px;
+    }
+
+    #realizarCorteMinibodega #observaciones {
+        font-size: 1rem;
+    }
+}
+
+
+/* =========================================================
+   CAMPOS NUMÉRICOS - OCULTAR FLECHAS
+   ========================================================= */
+#realizarCorteMinibodega input[type="number"] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+
+#realizarCorteMinibodega input[type="number"]::-webkit-inner-spin-button,
+#realizarCorteMinibodega input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}

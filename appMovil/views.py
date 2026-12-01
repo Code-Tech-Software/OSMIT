@@ -4076,17 +4076,22 @@ def pdf_corte_minibodega(request, corte_id):
     """
     Genera el PDF del corte de inventario de una MiniBodega.
 
-    Consulta las cantidades reales registradas en el corte y ordena
-    primero los productos A y después los B, respetando los IDs
-    establecidos en sus respectivos catálogos.
+    Consulta las cantidades reales y las diferencias registradas en
+    el corte y ordena primero los productos A y después los B,
+    respetando los IDs establecidos en sus respectivos catálogos.
 
-    Presenta los productos en una sola tabla de dos pares de columnas
-    (Producto y Cantidad), distribuyendo consecutivamente los registros
-    entre ambos lados, sin separar los tipos A y B.
+    Las presentaciones de cada producto se ordenan de acuerdo con
+    ORDEN_PRESENTACIONES_CORTE_MINIBODEGA, manteniendo el mismo
+    criterio utilizado en el detalle del corte.
+
+    Presenta los productos en una sola tabla de dos grupos de columnas
+    (Producto, Cantidad y Diferencia), distribuyendo consecutivamente
+    los registros entre ambos lados, sin separar los tipos A y B.
 
     Distingue visualmente los productos mediante fondos blanco y gris,
-    adecuados para impresión monocromática. Conserva el cálculo del
-    valor monetario total del inventario y la firma del repartidor.
+    adecuados para impresión monocromática. Resalta las diferencias
+    de inventario y conserva el cálculo del valor monetario total
+    del inventario y la firma del repartidor.
 
     Args:
         request (HttpRequest): Solicitud HTTP autenticada.
@@ -4097,12 +4102,18 @@ def pdf_corte_minibodega(request, corte_id):
 
     Notes:
         - Solo incluye productos definidos en PRODUCTOS_A y PRODUCTOS_B.
+        - Respeta el orden personalizado de productos y presentaciones.
+        - Las presentaciones no catalogadas se colocan al final de cada producto.
         - Las cantidades corresponden al stock real del corte.
+        - Las diferencias corresponden a los valores registrados en el corte.
+        - Las diferencias iguales a cero se representan mediante un guion.
         - El valor total utiliza el precio de cada variación.
         - No agrupa productos ni muestra subtotales por precio.
     """
     corte = get_object_or_404(
-        CorteInventarioMiniBodega.objects.select_related("mini_bodega__ruta", "mini_bodega__usuario"),
+        CorteInventarioMiniBodega.objects.select_related(
+            "mini_bodega__ruta", "mini_bodega__usuario"
+        ),
         id=corte_id
     )
     detalles = DetalleCorteInventarioMiniBodega.objects.filter(
@@ -4125,6 +4136,11 @@ def pdf_corte_minibodega(request, corte_id):
 
     orden_a = {producto_id: i for i, producto_id in enumerate(PRODUCTOS_A)}
     orden_b = {producto_id: i for i, producto_id in enumerate(PRODUCTOS_B)}
+    orden_presentaciones = {
+        nombre.upper(): i
+        for i, nombre in enumerate(ORDEN_PRESENTACIONES_CORTE_MINIBODEGA)
+    }
+
     productos = []
     total_inventario = Decimal("0.00")
 
@@ -4140,17 +4156,28 @@ def pdf_corte_minibodega(request, corte_id):
             continue
 
         cantidad = detalle.stock_real
+        presentacion = variacion.presentacion.nombre.strip().upper()
+
         productos.append({
             "nombre": variacion.producto.nombre,
             "presentacion": variacion.presentacion.nombre,
             "cantidad": cantidad,
+            "diferencia": detalle.diferencia,
             "orden": orden,
+            "orden_presentacion": orden_presentaciones.get(
+                presentacion, len(orden_presentaciones)
+            ),
             "tipo": tipo
         })
         total_inventario += variacion.precio * cantidad
 
-    # Ordenar primero A y después B, sin agrupar por precios.
-    productos.sort(key=lambda p: (p["orden"], p["presentacion"]))
+    # Ordenar primero A y después B, respetando el orden
+    # personalizado de productos y presentaciones.
+    productos.sort(key=lambda p: (
+        p["orden"],
+        p["orden_presentacion"],
+        p["presentacion"].strip().upper()
+    ))
 
     # Dividir los productos en dos mitades consecutivas.
     mitad = (len(productos) + 1) // 2

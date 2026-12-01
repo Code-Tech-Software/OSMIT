@@ -1,10 +1,9 @@
-
 <!DOCTYPE html>
 <html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <title>Corte de inventario minibodega</title>
-    <style>
+    <head>
+        <meta charset="UTF-8">
+        <title>Corte de inventario minibodega</title>
+        <style>
         @page {
             size: letter landscape;
             margin: 0;
@@ -37,8 +36,13 @@
             color: #222;
             line-height: 1.2;
         }
-        table { border-collapse: collapse; border-spacing: 0; }
-        td, th { vertical-align: middle; }
+        table {
+            border-collapse: collapse;
+            border-spacing: 0;
+        }
+        td, th {
+            vertical-align: middle;
+        }
 
         /* =========================================
            ENCABEZADO
@@ -81,11 +85,15 @@
             vertical-align: middle;
         }
         .tabla-inventario .producto {
-            width: 40%;
+            width: 32%;
             text-align: left;
         }
         .tabla-inventario .cantidad {
             width: 10%;
+            text-align: center;
+        }
+        .tabla-inventario .diferencia {
+            width: 8%;
             text-align: center;
         }
 
@@ -100,6 +108,18 @@
         .tabla-inventario td.tipo-b {
             background-color: #d9d9d9;
             color: #111111;
+            font-weight: bold;
+        }
+
+        /* =========================================
+           DIFERENCIAS DE INVENTARIO
+        ========================================= */
+        .tabla-inventario td.diferencia-sin-cambio {
+            color: #777777;
+            font-weight: normal;
+        }
+        .tabla-inventario td.diferencia-con-cambio {
+            color: #000000;
             font-weight: bold;
         }
 
@@ -119,10 +139,18 @@
             font-size: 10px;
             font-weight: bold;
         }
-        .derecha { text-align: right; }
-        .firma { text-align: center; }
-        .tabla-firma { width: 100%; }
-        .espacio-firma { width: 35%; }
+        .derecha {
+            text-align: right;
+        }
+        .firma {
+            text-align: center;
+        }
+        .tabla-firma {
+            width: 100%;
+        }
+        .espacio-firma {
+            width: 35%;
+        }
         .celda-firma {
             width: 30%;
             text-align: center;
@@ -135,77 +163,94 @@
             font-size: 8px;
             font-weight: bold;
         }
-        .nombre-repartidor { font-size: 8px; }
-    </style>
-</head>
-<body>
-    <!-- ENCABEZADO -->
-    <div id="encabezado-pagina" class="encabezado">
-        <h2>OSMIT - CORTE DE INVENTARIO MINIBODEGA</h2>
-        <p>
-            <strong>Corte:</strong> #{{ corte.id }} &nbsp;|&nbsp;
-            <strong>Fecha:</strong> {{ corte.fecha|date:"d/m/Y H:i" }} &nbsp;|&nbsp;
-            <strong>Ruta:</strong> {{ corte.mini_bodega.ruta.nombre }} &nbsp;|&nbsp;
-            <strong>Repartidor:</strong> {{ repartidor }}
-        </p>
-    </div>
-
-    <!-- TABLA ÚNICA: PRODUCTO | CANTIDAD | PRODUCTO | CANTIDAD -->
-    <table class="tabla-inventario">
-        <thead>
-            <tr>
-                <th class="producto">Producto</th>
-                <th class="cantidad">Cantidad</th>
-                <th class="producto">Producto</th>
-                <th class="cantidad">Cantidad</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for fila in filas %}
+        .nombre-repartidor {
+            font-size: 8px;
+        }
+        </style>
+    </head>
+    <body>
+        <!-- ENCABEZADO -->
+        <div id="encabezado-pagina" class="encabezado">
+            <h2>OSMIT - CORTE DE INVENTARIO MINIBODEGA</h2>
+            <p>
+                <strong>Corte:</strong> #{{ corte.id }} &nbsp;|&nbsp;
+                <strong>Fecha:</strong> {{ corte.fecha|date:"d/m/Y H:i" }} &nbsp;|&nbsp;
+                <strong>Ruta:</strong> {{ corte.mini_bodega.ruta.nombre }} &nbsp;|&nbsp;
+                <strong>Repartidor:</strong> {{ repartidor }}
+            </p>
+        </div>
+        <!-- TABLA ÚNICA DE INVENTARIO -->
+        <table class="tabla-inventario">
+            <thead>
                 <tr>
-                    <td class="producto tipo-{{ fila.izquierda.tipo|lower }}">
-                        {{ fila.izquierda.nombre }} {{ fila.izquierda.presentacion }}
-                    </td>
-                    <td class="cantidad tipo-{{ fila.izquierda.tipo|lower }}">
-                        {{ fila.izquierda.cantidad|floatformat:-2 }}
-                    </td>
-                    {% if fila.derecha %}
-                        <td class="producto tipo-{{ fila.derecha.tipo|lower }}">
-                            {{ fila.derecha.nombre }} {{ fila.derecha.presentacion }}
-                        </td>
-                        <td class="cantidad tipo-{{ fila.derecha.tipo|lower }}">
-                            {{ fila.derecha.cantidad|floatformat:-2 }}
-                        </td>
-                    {% else %}
-                        <td class="producto"></td>
-                        <td class="cantidad"></td>
-                    {% endif %}
+                    <th class="producto">Producto</th>
+                    <th class="cantidad">Cantidad</th>
+                    <th class="diferencia">Dif.</th>
+                    <th class="producto">Producto</th>
+                    <th class="cantidad">Cantidad</th>
+                    <th class="diferencia">Dif.</th>
                 </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-
-    <!-- VALOR TOTAL DEL INVENTARIO Y FIRMA -->
-    <div id="pie-pagina">
-        <table class="pie-tabla">
-            <tr>
-                <td class="total">VALOR TOTAL DEL INVENTARIO</td>
-                <td class="total derecha">${{ total_inventario|floatformat:2 }} MXN</td>
-            </tr>
+            </thead>
+            <tbody>
+                {% for fila in filas %}
+                    <tr>
+                        <!-- PRODUCTO IZQUIERDO -->
+                        <td class="producto tipo-{{ fila.izquierda.tipo|lower }}">
+                            {{ fila.izquierda.nombre }} {{ fila.izquierda.presentacion }}
+                        </td>
+                        <td class="cantidad tipo-{{ fila.izquierda.tipo|lower }}">{{ fila.izquierda.cantidad|floatformat:-2 }}</td>
+                        <td class="diferencia tipo-{{ fila.izquierda.tipo|lower }} {% if fila.izquierda.diferencia != 0 %}diferencia-con-cambio{% else %}diferencia-sin-cambio{% endif %}">
+                            {% if fila.izquierda.diferencia > 0 %}
+                                +{{ fila.izquierda.diferencia|floatformat:-2 }}
+                            {% elif fila.izquierda.diferencia < 0 %}
+                                {{ fila.izquierda.diferencia|floatformat:-2 }}
+                            {% else %}
+                                —
+                            {% endif %}
+                        </td>
+                        <!-- PRODUCTO DERECHO -->
+                        {% if fila.derecha %}
+                            <td class="producto tipo-{{ fila.derecha.tipo|lower }}">{{ fila.derecha.nombre }} {{ fila.derecha.presentacion }}</td>
+                            <td class="cantidad tipo-{{ fila.derecha.tipo|lower }}">{{ fila.derecha.cantidad|floatformat:-2 }}</td>
+                            <td class="diferencia tipo-{{ fila.derecha.tipo|lower }} {% if fila.derecha.diferencia != 0 %}diferencia-con-cambio{% else %}diferencia-sin-cambio{% endif %}">
+                                {% if fila.derecha.diferencia > 0 %}
+                                    +{{ fila.derecha.diferencia|floatformat:-2 }}
+                                {% elif fila.derecha.diferencia < 0 %}
+                                    {{ fila.derecha.diferencia|floatformat:-2 }}
+                                {% else %}
+                                    —
+                                {% endif %}
+                            </td>
+                        {% else %}
+                            <td class="producto"></td>
+                            <td class="cantidad"></td>
+                            <td class="diferencia"></td>
+                        {% endif %}
+                    </tr>
+                {% endfor %}
+            </tbody>
         </table>
-        <div class="firma">
-            <table class="tabla-firma">
+        <!-- VALOR TOTAL DEL INVENTARIO Y FIRMA -->
+        <div id="pie-pagina">
+            <table class="pie-tabla">
                 <tr>
-                    <td class="espacio-firma"></td>
-                    <td class="celda-firma">
-                        <div class="linea-firma"></div>
-                        <div class="texto-firma">Firma del repartidor</div>
-                        <div class="nombre-repartidor">{{ repartidor }}</div>
-                    </td>
-                    <td class="espacio-firma"></td>
+                    <td class="total">VALOR TOTAL DEL INVENTARIO</td>
+                    <td class="total derecha">${{ total_inventario|floatformat:2 }} MXN</td>
                 </tr>
             </table>
+            <div class="firma">
+                <table class="tabla-firma">
+                    <tr>
+                        <td class="espacio-firma"></td>
+                        <td class="celda-firma">
+                            <div class="linea-firma"></div>
+                            <div class="texto-firma">Firma del repartidor</div>
+                            <div class="nombre-repartidor">{{ repartidor }}</div>
+                        </td>
+                        <td class="espacio-firma"></td>
+                    </tr>
+                </table>
+            </div>
         </div>
-    </div>
-</body>
+    </body>
 </html>
