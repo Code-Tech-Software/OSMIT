@@ -21,7 +21,7 @@ from django.db.models import (
 from django.db.models.functions import TruncDate
 from django.forms import inlineformset_factory
 from django.http import (
-    HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
+    Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden, JsonResponse
 )
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -752,14 +752,15 @@ def registrar_salida(request):
     YV, JP y N. Organiza los productos y presentaciones en una matriz
     que permite capturar las cantidades de salida.
 
-    Al recibir una solicitud POST, valida el formulario, el destino
-    de los productos y las cantidades solicitadas, verificando que
-    exista suficiente inventario disponible.
+    Al recibir una solicitud POST, valida el formulario, el destino,
+    el modo de aplicación y las cantidades solicitadas, verificando
+    que exista suficiente inventario disponible.
 
-    Si el destino es una ruta, obtiene o crea su minibodega y actualiza
-    las existencias correspondientes. En todos los casos, registra
-    la salida, sus detalles y descuenta las cantidades del inventario
-    de producto terminado.
+    Si el destino es una ruta, permite aplicar inmediatamente la salida
+    a la minibodega o dejarla pendiente de confirmación.
+
+    En todos los casos, registra la salida, sus detalles y descuenta
+    las cantidades del inventario de producto terminado.
 
     Las operaciones se realizan dentro de una transacción atómica,
     utilizando select_for_update para evitar modificaciones simultáneas
@@ -767,7 +768,7 @@ def registrar_salida(request):
 
     Args:
         request (HttpRequest): Solicitud HTTP con el destino, ruta,
-            observaciones y cantidades de los productos.
+            modo de aplicación, observaciones y cantidades de productos.
 
     Returns:
         HttpResponse: Renderiza el formulario de salidas con la matriz
@@ -779,6 +780,7 @@ def registrar_salida(request):
     Ejemplo de datos POST:
         destino: "opcion1"
         ruta: "3"
+        modo_aplicacion: "pendiente"
         nota: "Reabastecimiento de la ruta Centro"
         cantidad_15: "50"
         cantidad_16: "25"
@@ -789,9 +791,13 @@ def registrar_salida(request):
     Notes:
         - Requiere autenticación y el rol Producto Terminado.
         - La ruta es obligatoria cuando el destino es 'opcion1'.
+        - El modo de aplicación es obligatorio para salidas a rutas.
         - No permite registrar salidas superiores al stock disponible.
         - Solo procesa cantidades mayores a cero.
-        - Las salidas destinadas a rutas actualizan su minibodega.
+        - Las salidas inmediatas actualizan la minibodega.
+        - Las salidas pendientes no modifican la minibodega.
+        - Todas las salidas descuentan el stock de Producto Terminado.
+        - No modifica el estado de apertura o cierre de la minibodega.
         - Los detalles conservan el precio unitario de cada variación.
     """
     # =========================================================
@@ -840,19 +846,19 @@ def registrar_salida(request):
     usar_orden_personalizado = request.GET.get('orden') == 'personalizado'
 
     if request.method == 'POST':
-        form = SalidaForm(request.POST)
+        form = SalidaForm(request.POST, requerir_modo_aplicacion=True)
+
         if form.is_valid():
             ruta = form.cleaned_data.get('ruta')
             destino = form.cleaned_data.get('destino')
             nota = form.cleaned_data.get('nota', '')
+            modo_aplicacion = form.cleaned_data.get('modo_aplicacion')
 
-            # 1. Validación estricta: Si el destino es "Ruta" (opcion1), la ruta es obligatoria
+            # 1. Validar que la ruta sea obligatoria cuando corresponda
             if destino == 'opcion1' and not ruta:
                 messages.error(request, 'Debes seleccionar una Ruta específica cuando el destino es "Ruta".')
             else:
                 try:
-                    # Todo dentro de atomic para que el select_for_update funcione
-                    # y si algo falla, no se guarde nada a medias.
                     with transaction.atomic():
                         detalles_validos = []
                         errores_stock = []
@@ -863,17 +869,17 @@ def registrar_salida(request):
                                 try:
                                     variacion_id = int(key.split('_')[1])
                                     cantidad = Decimal(value)
+
                                     if cantidad > 0:
-                                        # Bloqueamos la fila para evitar concurrencia
                                         variacion = ProductoVariacion.objects.select_for_update().get(id=variacion_id)
 
-                                        # Validar que no salga más del stock disponible
                                         if cantidad > variacion.stock:
                                             errores_stock.append(
                                                 f"{variacion.producto.nombre} ({variacion.presentacion}): Solicitado {cantidad}, Disponible {variacion.stock}"
                                             )
                                         else:
                                             detalles_validos.append((variacion, cantidad))
+
                                 except (ValueError, TypeError, ProductoVariacion.DoesNotExist):
                                     continue
 
@@ -881,25 +887,43 @@ def registrar_salida(request):
                         if errores_stock:
                             for error in errores_stock:
                                 messages.error(request, f'Stock insuficiente - {error}')
+
                         elif not detalles_validos:
                             messages.error(request, 'Debe ingresar al menos una cantidad mayor a 0.')
-                        else:
-                            # 3. Guardado en base de datos: Todo o nada
 
-                            # A. Crear el registro principal de la salida
+                        else:
+                            # 3. Determinar el estado de aplicación
+                            fecha_actual = timezone.now()
+                            estado_aplicacion = "no_aplica"
+                            fecha_aplicacion = None
+                            usuario_aplicacion = None
+
+                            if destino == 'opcion1':
+                                if modo_aplicacion == 'inmediata':
+                                    estado_aplicacion = "aplicada"
+                                    fecha_aplicacion = fecha_actual
+                                    usuario_aplicacion = request.user
+                                else:
+                                    estado_aplicacion = "pendiente"
+
+                            # 4. Crear el registro principal de la salida
                             salida = SalidaPTerminado.objects.create(
-                                fecha_salida=timezone.now(), usuario=request.user,
+                                fecha_salida=fecha_actual, usuario=request.user,
                                 ruta=ruta if destino == 'opcion1' else None,
-                                destino=destino, nota=nota
+                                destino=destino, nota=nota,
+                                estado_aplicacion=estado_aplicacion,
+                                fecha_aplicacion=fecha_aplicacion,
+                                usuario_aplicacion=usuario_aplicacion
                             )
 
-                            # Variables para MiniBodega si aplica
+                            # 5. Obtener o crear la minibodega únicamente
+                            # cuando la salida se aplica inmediatamente
                             minibodega = None
-                            if destino == 'opcion1' and ruta:
-                                hoy = timezone.now().date()
 
-                                # Buscar minibodega de la ruta de hoy, si no existe, la crea con los datos de la ruta
-                                minibodega, created = MiniBodega.objects.get_or_create(
+                            if destino == 'opcion1' and ruta and estado_aplicacion == "aplicada":
+                                hoy = timezone.localdate(fecha_actual)
+
+                                minibodega, created = MiniBodega.objects.select_for_update().get_or_create(
                                     ruta=ruta,
                                     defaults={
                                         'fecha': hoy, 'usuario': ruta.usuario,
@@ -913,50 +937,68 @@ def registrar_salida(request):
                                         minibodega.vehiculo = ruta.vehiculo
                                         minibodega.save()
 
-                            # B. Registrar los detalles y mover el stock
+                            # 6. Registrar los detalles y descontar el stock
+                            # de Producto Terminado en todos los casos
                             for variacion, cantidad in detalles_validos:
                                 DetalleSalidaPTerminado.objects.create(
                                     salida_p_terminado=salida, producto_variacion=variacion,
                                     cantidad=cantidad, precio_unitario=variacion.precio
                                 )
+
                                 variacion.stock -= cantidad
                                 variacion.save()
 
-                                # C. Si el destino es la ruta, cargar a la MiniBodegaDetalle
+                                # 7. Actualizar la minibodega únicamente
+                                # si la salida se aplica inmediatamente
                                 if minibodega:
-                                    mb_detalle, created_mb = MiniBodegaDetalle.objects.get_or_create(
+                                    mb_detalle, created_mb = MiniBodegaDetalle.objects.select_for_update().get_or_create(
                                         mini_bodega=minibodega, producto_variacion=variacion,
                                         defaults={
                                             'cantidad_inicial': Decimal('0.00'),
                                             'cantidad_actual': Decimal('0.00')
                                         }
                                     )
+
                                     mb_detalle.cantidad_actual += cantidad
                                     mb_detalle.cantidad_inicial = mb_detalle.cantidad_actual
                                     mb_detalle.save()
 
-                            messages.success(request, 'Salida registrada y stock actualizado correctamente.')
+                            # 8. Mostrar mensaje según el estado de aplicación
+                            if estado_aplicacion == "pendiente":
+                                messages.success(
+                                    request,
+                                    'Salida registrada correctamente. El stock de Producto Terminado fue actualizado y la aplicación a la minibodega quedó pendiente.'
+                                )
+                            else:
+                                messages.success(request, 'Salida registrada y stock actualizado correctamente.')
+
                             return redirect('registrar_salidaPT')
 
                 except Exception as e:
                     messages.error(request, f'Error crítico al registrar la salida: {str(e)}')
+
         else:
             messages.error(request, 'Por favor, corrige los errores en el formulario.')
+
     else:
-        form = SalidaForm()
+        form = SalidaForm(requerir_modo_aplicacion=True)
 
     # =========================================================
     # CONSTRUIR MATRIZ DE PRODUCTOS
     # =========================================================
     productos_matriz = []
+
     for prod in productos:
         vars_dict = {var.presentacion.id: var for var in prod.variaciones.all()}
+
         if not vars_dict:
             continue
 
         celdas = []
+
         for pres in presentaciones:
             variacion = vars_dict.get(pres.id)
+
             if variacion:
                 celdas.append({
                     'existe': True, 'variacion_id': variacion.id,
@@ -973,6 +1015,7 @@ def registrar_salida(request):
     # =========================================================
     if usar_orden_personalizado:
         orden_dict = {nombre: i for i, nombre in enumerate(orden_productos)}
+
         productos_matriz.sort(
             key=lambda item: (
                 orden_dict.get(item['producto'].nombre.strip().upper(), 9999),
@@ -1755,9 +1798,16 @@ def corregir_detalle_salida(request, detalle_id):
     Permite cambiar la variación de un producto, modificar su cantidad
     o eliminarlo de una salida registrada durante el día actual.
 
-    Valida que los cambios de producto respeten el catálogo original,
-    que exista inventario suficiente y que las modificaciones en
-    salidas destinadas a rutas puedan reflejarse en su minibodega.
+    Valida que los cambios de producto respeten el catálogo original
+    y que exista inventario suficiente para realizar las correcciones.
+
+    Cuando la salida está pendiente de aplicar, las correcciones
+    únicamente afectan al inventario del almacén principal y a los
+    detalles de la salida.
+
+    Cuando la salida corresponde a una ruta y ya fue aplicada,
+    las correcciones afectan tanto al almacén principal como a
+    la minibodega correspondiente.
 
     Las operaciones se realizan dentro de una transacción atómica,
     bloqueando los registros necesarios para evitar modificaciones
@@ -1787,26 +1837,49 @@ def corregir_detalle_salida(request, detalle_id):
     Notes:
         - Requiere autenticación y el rol Producto Terminado.
         - Solo permite corregir salidas del día actual.
+        - Las salidas pendientes no modifican la minibodega.
+        - Las salidas a ruta aplicadas modifican ambos inventarios.
         - Conserva el historial mediante CorreccionPTerminado.
     """
     # =========================================================
     # CONFIGURACIÓN DE CATÁLOGOS
     # =========================================================
     especiales = {
-        "ML": {"nombre": "Mega Lupita", "presentaciones": ["250g", "230g", "60g", "50g", "150g", "40g"]},
-        "Y": {"nombre": "Yeos", "presentaciones": [
-            "200g", "180g", "150g", "120g", "60g", "220g", "250g", "100g", "700g", "650g"
-        ]},
-        "YML": {"nombre": "Super la merced", "presentaciones": [
-            "20g", "70g", "80g", "60g", "65g", "100g", "50g",
-            "45g", "40g", "200g", "150g", "180g", "220g", "500g"
-        ]},
-        "YV": {"nombre": "Yeos Victoria", "presentaciones": [
-            "200g", "180g", "150g", "220g", "60g", "100g", "250g", "700g", "650g"
-        ]},
-        "JP": {"nombre": "Juaquin Perez", "presentaciones": ["750g", "250g", "150g"]},
-        "N": {"nombre": "Norma", "presentaciones": ["620g", "600g"]}
+        "ML": {
+            "nombre": "Mega Lupita",
+            "presentaciones": ["250g", "230g", "60g", "50g", "150g", "40g"]
+        },
+        "Y": {
+            "nombre": "Yeos",
+            "presentaciones": [
+                "200g", "180g", "150g", "120g", "60g",
+                "220g", "250g", "100g", "700g", "650g"
+            ]
+        },
+        "YML": {
+            "nombre": "Super la merced",
+            "presentaciones": [
+                "20g", "70g", "80g", "60g", "65g", "100g", "50g",
+                "45g", "40g", "200g", "150g", "180g", "220g", "500g"
+            ]
+        },
+        "YV": {
+            "nombre": "Yeos Victoria",
+            "presentaciones": [
+                "200g", "180g", "150g", "220g", "60g",
+                "100g", "250g", "700g", "650g"
+            ]
+        },
+        "JP": {
+            "nombre": "Juaquin Perez",
+            "presentaciones": ["750g", "250g", "150g"]
+        },
+        "N": {
+            "nombre": "Norma",
+            "presentaciones": ["620g", "600g"]
+        }
     }
+
     presentaciones_normales = [
         "Minis", "Chico", "Mediano", "Grande", "250g", "500g",
         "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
@@ -1818,18 +1891,27 @@ def corregir_detalle_salida(request, detalle_id):
 
     try:
         with transaction.atomic():
-            # =====================================================
-            # OBTENER DETALLE
-            # =====================================================
-            detalle = DetalleSalidaPTerminado.objects.select_for_update().select_related(
-                "producto_variacion", "producto_variacion__producto",
-                "producto_variacion__presentacion"
-            ).get(id=detalle_id)
 
             # =====================================================
             # OBTENER SALIDA
             # =====================================================
-            salida = SalidaPTerminado.objects.select_for_update().get(id=salida_id)
+            salida = SalidaPTerminado.objects.select_for_update().get(
+                id=salida_id
+            )
+
+            # =====================================================
+            # OBTENER DETALLE
+            # =====================================================
+            detalle = DetalleSalidaPTerminado.objects.select_for_update(
+                of=("self",)
+            ).select_related(
+                "producto_variacion",
+                "producto_variacion__producto",
+                "producto_variacion__presentacion"
+            ).get(
+                id=detalle_id,
+                salida_p_terminado=salida
+            )
 
             # =====================================================
             # SOLO SE PUEDEN CORREGIR SALIDAS DE HOY
@@ -1846,21 +1928,38 @@ def corregir_detalle_salida(request, detalle_id):
             cantidad_anterior = detalle.cantidad
 
             # =====================================================
-            # DETERMINAR SI ES UNA SALIDA A RUTA
+            # DETERMINAR SI LA SALIDA AFECTA A LA MINIBODEGA
             # =====================================================
             es_ruta = salida.destino == "opcion1"
             minibodega = None
 
             if es_ruta:
                 if not salida.ruta_id:
-                    messages.error(request, "La salida está marcada como Ruta, pero no tiene una ruta asignada.")
+                    messages.error(
+                        request,
+                        "La salida está marcada como Ruta, pero no tiene una ruta asignada."
+                    )
                     return redirect("detalle_salida", salida_id=salida.id)
 
-                try:
-                    minibodega = MiniBodega.objects.select_for_update().get(ruta_id=salida.ruta_id)
-                except MiniBodega.DoesNotExist:
-                    messages.error(request, "No se encontró la MiniBodega correspondiente a esta ruta.")
+                if salida.estado_aplicacion not in ["pendiente", "aplicada"]:
+                    messages.error(
+                        request,
+                        "La salida no tiene un estado de aplicación válido."
+                    )
                     return redirect("detalle_salida", salida_id=salida.id)
+
+                # Solo obtener la MiniBodega si la salida ya fue aplicada
+                if salida.estado_aplicacion == "aplicada":
+                    try:
+                        minibodega = MiniBodega.objects.select_for_update().get(
+                            ruta_id=salida.ruta_id
+                        )
+                    except MiniBodega.DoesNotExist:
+                        messages.error(
+                            request,
+                            "No se encontró la MiniBodega correspondiente a esta ruta."
+                        )
+                        return redirect("detalle_salida", salida_id=salida.id)
 
             # =====================================================
             # CORRECCIÓN DE PRODUCTO
@@ -1884,9 +1983,16 @@ def corregir_detalle_salida(request, detalle_id):
                 try:
                     variacion_nueva = ProductoVariacion.objects.select_for_update().select_related(
                         "producto", "presentacion"
-                    ).get(id=producto_nuevo_id, producto__estado=True, presentacion__estado=True)
+                    ).get(
+                        id=producto_nuevo_id,
+                        producto__estado=True,
+                        presentacion__estado=True
+                    )
                 except ProductoVariacion.DoesNotExist:
-                    messages.error(request, "El producto seleccionado no existe o está inactivo.")
+                    messages.error(
+                        request,
+                        "El producto seleccionado no existe o está inactivo."
+                    )
                     return redirect("detalle_salida", salida_id=salida.id)
 
                 # =================================================
@@ -1903,14 +2009,20 @@ def corregir_detalle_salida(request, detalle_id):
                 nombre_nuevo = variacion_nueva.producto.nombre
 
                 prefijo_anterior = next(
-                    (p for p in especiales if nombre_anterior.startswith(f"{p} ")), None
+                    (p for p in especiales if nombre_anterior.startswith(f"{p} ")),
+                    None
                 )
+
                 prefijo_nuevo = next(
-                    (p for p in especiales if nombre_nuevo.startswith(f"{p} ")), None
+                    (p for p in especiales if nombre_nuevo.startswith(f"{p} ")),
+                    None
                 )
 
                 if prefijo_anterior != prefijo_nuevo:
-                    messages.error(request, "No puedes cambiar un producto por otro de un catálogo diferente.")
+                    messages.error(
+                        request,
+                        "No puedes cambiar un producto por otro de un catálogo diferente."
+                    )
                     return redirect("detalle_salida", salida_id=salida.id)
 
                 # =================================================
@@ -1922,28 +2034,38 @@ def corregir_detalle_salida(request, detalle_id):
                 )
 
                 if variacion_nueva.presentacion.nombre not in presentaciones_permitidas:
-                    messages.error(request, "La presentación seleccionada no pertenece a este catálogo.")
+                    messages.error(
+                        request,
+                        "La presentación seleccionada no pertenece a este catálogo."
+                    )
                     return redirect("detalle_salida", salida_id=salida.id)
 
                 # =================================================
                 # MISMO PRODUCTO
                 # =================================================
                 if variacion_anterior.id == variacion_nueva.id:
-                    messages.warning(request, "El producto seleccionado es el mismo que ya tenía.")
+                    messages.warning(
+                        request,
+                        "El producto seleccionado es el mismo que ya tenía."
+                    )
                     return redirect("detalle_salida", salida_id=salida.id)
 
                 # =================================================
                 # VALIDAR STOCK DEL PRODUCTO NUEVO
                 # =================================================
                 if variacion_nueva.stock < cantidad_anterior:
-                    messages.error(request, "No hay suficiente stock del nuevo producto para realizar la corrección.")
+                    messages.error(
+                        request,
+                        "No hay suficiente stock del nuevo producto para realizar la corrección."
+                    )
                     return redirect("detalle_salida", salida_id=salida.id)
 
                 # =================================================
                 # BUSCAR SI YA EXISTE EN LA MISMA SALIDA
                 # =================================================
                 detalle_existente = DetalleSalidaPTerminado.objects.select_for_update().filter(
-                    salida_p_terminado=salida, producto_variacion=variacion_nueva
+                    salida_p_terminado=salida,
+                    producto_variacion=variacion_nueva
                 ).exclude(id=detalle.id).first()
 
                 # =================================================
@@ -1951,23 +2073,31 @@ def corregir_detalle_salida(request, detalle_id):
                 # =================================================
                 variacion_anterior.stock += cantidad_anterior
                 variacion_anterior.save(update_fields=["stock"])
+
                 variacion_nueva.stock -= cantidad_anterior
                 variacion_nueva.save(update_fields=["stock"])
 
                 # =================================================
-                # MINIBODEGA
+                # MINIBODEGA (SOLO SALIDAS APLICADAS)
                 # =================================================
                 if minibodega:
                     detalle_mb_anterior = MiniBodegaDetalle.objects.select_for_update().filter(
-                        mini_bodega=minibodega, producto_variacion=variacion_anterior
+                        mini_bodega=minibodega,
+                        producto_variacion=variacion_anterior
                     ).first()
 
                     if not detalle_mb_anterior:
-                        messages.error(request, "No se encontró el producto anterior en la MiniBodega.")
+                        messages.error(
+                            request,
+                            "No se encontró el producto anterior en la MiniBodega."
+                        )
                         raise ValueError("Detalle de MiniBodega no encontrado.")
 
                     if detalle_mb_anterior.cantidad_actual < cantidad_anterior:
-                        messages.error(request, "No se puede corregir porque la cantidad disponible en la MiniBodega es menor.")
+                        messages.error(
+                            request,
+                            "No se puede corregir porque la cantidad disponible en la MiniBodega es menor."
+                        )
                         raise ValueError("Cantidad insuficiente en MiniBodega.")
 
                     # ---------------------------------------------
@@ -1979,7 +2109,9 @@ def corregir_detalle_salida(request, detalle_id):
                     if detalle_mb_anterior.cantidad_actual == 0:
                         detalle_mb_anterior.delete()
                     else:
-                        detalle_mb_anterior.save(update_fields=["cantidad_actual", "cantidad_inicial"])
+                        detalle_mb_anterior.save(
+                            update_fields=["cantidad_actual", "cantidad_inicial"]
+                        )
 
                     # ---------------------------------------------
                     # AGREGAR AL PRODUCTO NUEVO
@@ -1987,11 +2119,18 @@ def corregir_detalle_salida(request, detalle_id):
                     detalle_mb_nuevo, creado = MiniBodegaDetalle.objects.select_for_update().get_or_create(
                         mini_bodega=minibodega,
                         producto_variacion=variacion_nueva,
-                        defaults={"cantidad_inicial": Decimal("0"), "cantidad_actual": Decimal("0")}
+                        defaults={
+                            "cantidad_inicial": Decimal("0"),
+                            "cantidad_actual": Decimal("0")
+                        }
                     )
+
                     detalle_mb_nuevo.cantidad_actual += cantidad_anterior
                     detalle_mb_nuevo.cantidad_inicial = detalle_mb_nuevo.cantidad_actual
-                    detalle_mb_nuevo.save(update_fields=["cantidad_actual", "cantidad_inicial"])
+
+                    detalle_mb_nuevo.save(
+                        update_fields=["cantidad_actual", "cantidad_inicial"]
+                    )
 
                 # =================================================
                 # REGISTRAR CORRECCIÓN
@@ -1999,25 +2138,41 @@ def corregir_detalle_salida(request, detalle_id):
                 if detalle_existente:
                     detalle_existente.cantidad += cantidad_anterior
                     detalle_existente.precio_unitario = variacion_nueva.precio
-                    detalle_existente.save(update_fields=["cantidad", "precio_unitario"])
+
+                    detalle_existente.save(
+                        update_fields=["cantidad", "precio_unitario"]
+                    )
 
                     CorreccionPTerminado.objects.create(
-                        salida=salida, detalle_salida=detalle_existente,
-                        tipo_correccion="producto", producto_anterior=variacion_anterior,
-                        producto_nuevo=variacion_nueva, cantidad_anterior=cantidad_anterior,
-                        cantidad_nueva=cantidad_anterior, usuario=request.user
+                        salida=salida,
+                        detalle_salida=detalle_existente,
+                        tipo_correccion="producto",
+                        producto_anterior=variacion_anterior,
+                        producto_nuevo=variacion_nueva,
+                        cantidad_anterior=cantidad_anterior,
+                        cantidad_nueva=cantidad_anterior,
+                        usuario=request.user
                     )
+
                     detalle.delete()
+
                 else:
                     detalle.producto_variacion = variacion_nueva
                     detalle.precio_unitario = variacion_nueva.precio
-                    detalle.save(update_fields=["producto_variacion", "precio_unitario"])
+
+                    detalle.save(
+                        update_fields=["producto_variacion", "precio_unitario"]
+                    )
 
                     CorreccionPTerminado.objects.create(
-                        salida=salida, detalle_salida=detalle,
-                        tipo_correccion="producto", producto_anterior=variacion_anterior,
-                        producto_nuevo=variacion_nueva, cantidad_anterior=cantidad_anterior,
-                        cantidad_nueva=cantidad_anterior, usuario=request.user
+                        salida=salida,
+                        detalle_salida=detalle,
+                        tipo_correccion="producto",
+                        producto_anterior=variacion_anterior,
+                        producto_nuevo=variacion_nueva,
+                        cantidad_anterior=cantidad_anterior,
+                        cantidad_nueva=cantidad_anterior,
+                        usuario=request.user
                     )
 
                 messages.success(request, "Producto corregido correctamente.")
@@ -2032,11 +2187,20 @@ def corregir_detalle_salida(request, detalle_id):
                     messages.error(request, "La cantidad indicada no es válida.")
                     return redirect("detalle_salida", salida_id=salida.id)
 
+                if not cantidad_nueva.is_finite():
+                    messages.error(request, "La cantidad indicada no es válida.")
+                    return redirect("detalle_salida", salida_id=salida.id)
+
                 if cantidad_nueva <= 0:
                     messages.error(request, "La cantidad debe ser mayor que cero.")
                     return redirect("detalle_salida", salida_id=salida.id)
 
+                if cantidad_nueva.as_tuple().exponent < -2:
+                    messages.error(request, "La cantidad debe tener máximo dos decimales.")
+                    return redirect("detalle_salida", salida_id=salida.id)
+
                 diferencia = cantidad_nueva - cantidad_anterior
+
                 variacion_bloqueada = ProductoVariacion.objects.select_for_update().get(
                     id=variacion_anterior_id
                 )
@@ -2046,26 +2210,36 @@ def corregir_detalle_salida(request, detalle_id):
                 # =================================================
                 if diferencia > 0:
                     if variacion_bloqueada.stock < diferencia:
-                        messages.error(request, "No hay suficiente stock para aumentar la cantidad de la salida.")
+                        messages.error(
+                            request,
+                            "No hay suficiente stock para aumentar la cantidad de la salida."
+                        )
                         return redirect("detalle_salida", salida_id=salida.id)
 
                     # Stock principal disminuye
                     variacion_bloqueada.stock -= diferencia
                     variacion_bloqueada.save(update_fields=["stock"])
 
-                    # MiniBodega aumenta
+                    # MiniBodega aumenta solo si la salida está aplicada
                     if minibodega:
                         detalle_mb = MiniBodegaDetalle.objects.select_for_update().filter(
-                            mini_bodega=minibodega, producto_variacion=variacion_bloqueada
+                            mini_bodega=minibodega,
+                            producto_variacion=variacion_bloqueada
                         ).first()
 
                         if not detalle_mb:
-                            messages.error(request, "No se encontró el producto en la MiniBodega.")
+                            messages.error(
+                                request,
+                                "No se encontró el producto en la MiniBodega."
+                            )
                             raise ValueError("Detalle de MiniBodega no encontrado.")
 
                         detalle_mb.cantidad_actual += diferencia
                         detalle_mb.cantidad_inicial = detalle_mb.cantidad_actual
-                        detalle_mb.save(update_fields=["cantidad_actual", "cantidad_inicial"])
+
+                        detalle_mb.save(
+                            update_fields=["cantidad_actual", "cantidad_inicial"]
+                        )
 
                 # =================================================
                 # DISMINUIR CANTIDAD
@@ -2073,18 +2247,25 @@ def corregir_detalle_salida(request, detalle_id):
                 elif diferencia < 0:
                     diferencia_reduccion = abs(diferencia)
 
-                    # MiniBodega disminuye
+                    # MiniBodega disminuye solo si la salida está aplicada
                     if minibodega:
                         detalle_mb = MiniBodegaDetalle.objects.select_for_update().filter(
-                            mini_bodega=minibodega, producto_variacion=variacion_bloqueada
+                            mini_bodega=minibodega,
+                            producto_variacion=variacion_bloqueada
                         ).first()
 
                         if not detalle_mb:
-                            messages.error(request, "No se encontró el producto en la MiniBodega.")
+                            messages.error(
+                                request,
+                                "No se encontró el producto en la MiniBodega."
+                            )
                             raise ValueError("Detalle de MiniBodega no encontrado.")
 
                         if detalle_mb.cantidad_actual < diferencia_reduccion:
-                            messages.error(request, "No se puede reducir la salida porque la cantidad disponible en la MiniBodega es menor.")
+                            messages.error(
+                                request,
+                                "No se puede reducir la salida porque la cantidad disponible en la MiniBodega es menor."
+                            )
                             raise ValueError("Cantidad insuficiente en MiniBodega.")
 
                         detalle_mb.cantidad_actual -= diferencia_reduccion
@@ -2093,7 +2274,9 @@ def corregir_detalle_salida(request, detalle_id):
                         if detalle_mb.cantidad_actual == 0:
                             detalle_mb.delete()
                         else:
-                            detalle_mb.save(update_fields=["cantidad_actual", "cantidad_inicial"])
+                            detalle_mb.save(
+                                update_fields=["cantidad_actual", "cantidad_inicial"]
+                            )
 
                     # Stock principal aumenta
                     variacion_bloqueada.stock += diferencia_reduccion
@@ -2109,11 +2292,15 @@ def corregir_detalle_salida(request, detalle_id):
                 # REGISTRAR CORRECCIÓN
                 # =================================================
                 CorreccionPTerminado.objects.create(
-                    salida=salida, detalle_salida=detalle,
-                    tipo_correccion="cantidad", producto_anterior=variacion_bloqueada,
-                    cantidad_anterior=cantidad_anterior, cantidad_nueva=cantidad_nueva,
+                    salida=salida,
+                    detalle_salida=detalle,
+                    tipo_correccion="cantidad",
+                    producto_anterior=variacion_bloqueada,
+                    cantidad_anterior=cantidad_anterior,
+                    cantidad_nueva=cantidad_nueva,
                     usuario=request.user
                 )
+
                 messages.success(request, "Cantidad corregida correctamente.")
 
             # =====================================================
@@ -2131,19 +2318,26 @@ def corregir_detalle_salida(request, detalle_id):
                 variacion_bloqueada.save(update_fields=["stock"])
 
                 # =================================================
-                # MINIBODEGA
+                # MINIBODEGA (SOLO SALIDAS APLICADAS)
                 # =================================================
                 if minibodega:
                     detalle_mb = MiniBodegaDetalle.objects.select_for_update().filter(
-                        mini_bodega=minibodega, producto_variacion=variacion_bloqueada
+                        mini_bodega=minibodega,
+                        producto_variacion=variacion_bloqueada
                     ).first()
 
                     if not detalle_mb:
-                        messages.error(request, "No se encontró el producto en la MiniBodega.")
+                        messages.error(
+                            request,
+                            "No se encontró el producto en la MiniBodega."
+                        )
                         raise ValueError("Detalle de MiniBodega no encontrado.")
 
                     if detalle_mb.cantidad_actual < cantidad_anterior:
-                        messages.error(request, "No se puede eliminar porque la cantidad disponible en la MiniBodega es menor.")
+                        messages.error(
+                            request,
+                            "No se puede eliminar porque la cantidad disponible en la MiniBodega es menor."
+                        )
                         raise ValueError("Cantidad insuficiente en MiniBodega.")
 
                     detalle_mb.cantidad_actual -= cantidad_anterior
@@ -2152,15 +2346,20 @@ def corregir_detalle_salida(request, detalle_id):
                     if detalle_mb.cantidad_actual == 0:
                         detalle_mb.delete()
                     else:
-                        detalle_mb.save(update_fields=["cantidad_actual", "cantidad_inicial"])
+                        detalle_mb.save(
+                            update_fields=["cantidad_actual", "cantidad_inicial"]
+                        )
 
                 # =================================================
                 # REGISTRAR CORRECCIÓN
                 # =================================================
                 CorreccionPTerminado.objects.create(
-                    salida=salida, detalle_salida=detalle,
-                    tipo_correccion="eliminar", producto_anterior=variacion_bloqueada,
-                    cantidad_anterior=cantidad_anterior, cantidad_nueva=Decimal("0.00"),
+                    salida=salida,
+                    detalle_salida=detalle,
+                    tipo_correccion="eliminar",
+                    producto_anterior=variacion_bloqueada,
+                    cantidad_anterior=cantidad_anterior,
+                    cantidad_nueva=Decimal("0.00"),
                     usuario=request.user
                 )
 
@@ -2168,10 +2367,17 @@ def corregir_detalle_salida(request, detalle_id):
                 # ELIMINAR DETALLE DE LA SALIDA
                 # =================================================
                 detalle.delete()
+
                 messages.success(request, "Producto eliminado correctamente.")
 
             else:
                 messages.error(request, "Tipo de corrección no válido.")
+
+    except DetalleSalidaPTerminado.DoesNotExist:
+        messages.error(
+            request,
+            "El detalle de la salida ya no se encuentra disponible."
+        )
 
     except ValueError:
         pass
@@ -2184,15 +2390,22 @@ def corregir_detalle_salida(request, detalle_id):
 @requiere_roles("Producto Terminado")
 @require_POST
 def agregar_producto_salida(request, salida_id):
-    """Agrega un producto a la salida de producto terminado del dia actual.
-    
-    Valida la informacion recibida, verifica la disponibilidad del stock
-    y comprueba que el producto no este registrado previamente en la salida.
-    Descuenta las existencias del almacen principal y, cuando el destino
-    corresponde a una ruta, actualiza tambien el incentario de su minibodega.
-    
-    Finalmente, registra el nuevo detalle de salida y correcion 
+    """
+    Agrega un producto a la salida de producto terminado del día actual.
+
+    Valida la información recibida, verifica la disponibilidad del stock
+    y comprueba que el producto no esté registrado previamente en la salida.
+
+    Descuenta las existencias del almacén principal y, cuando el destino
+    corresponde a una ruta cuya salida ya fue aplicada, actualiza también
+    el inventario de su minibodega.
+
+    Si la salida está pendiente de aplicar, únicamente modifica el
+    inventario del almacén principal y los detalles de la salida.
+
+    Finalmente, registra el nuevo detalle de salida y la corrección
     realizada en el historial correspondiente.
+
     Args:
         request (HttpRequest): Solicitud HTTP POST que contiene
             'producto_variacion_id' y 'cantidad'.
@@ -2202,15 +2415,29 @@ def agregar_producto_salida(request, salida_id):
     Returns:
         HttpResponseRedirect: Redirige al detalle de la salida,
             mostrando un mensaje de éxito o error de validación.
+
+    Notes:
+        - Solo permite agregar productos a salidas del día actual.
+        - Las salidas pendientes no modifican la minibodega.
+        - Las salidas aplicadas actualizan ambos inventarios.
+        - Las operaciones se realizan dentro de una transacción atómica.
     """
     try:
         with transaction.atomic():
-            salida = get_object_or_404(SalidaPTerminado.objects.select_for_update(), id=salida_id)
+            salida = get_object_or_404(
+                SalidaPTerminado.objects.select_for_update(), id=salida_id
+            )
 
+            # =====================================================
+            # VALIDAR FECHA DE LA SALIDA
+            # =====================================================
             if timezone.localtime(salida.fecha_salida).date() != timezone.localdate():
                 messages.error(request, "Solo se pueden agregar productos a salidas del día actual.")
                 return redirect("detalle_salida", salida_id=salida.id)
 
+            # =====================================================
+            # VALIDAR DATOS RECIBIDOS
+            # =====================================================
             try:
                 variacion_id = int(request.POST.get("producto_variacion_id"))
                 cantidad = Decimal(request.POST.get("cantidad"))
@@ -2218,63 +2445,110 @@ def agregar_producto_salida(request, salida_id):
                 messages.error(request, "El producto o la cantidad indicada no es válido.")
                 return redirect("detalle_salida", salida_id=salida.id)
 
-            if cantidad <= 0 or cantidad.as_tuple().exponent < -2:
+            if not cantidad.is_finite() or cantidad <= 0 or cantidad.as_tuple().exponent < -2:
                 messages.error(request, "La cantidad debe ser mayor que cero y tener máximo dos decimales.")
                 return redirect("detalle_salida", salida_id=salida.id)
 
+            # =====================================================
+            # DETERMINAR SI LA SALIDA AFECTA A LA MINIBODEGA
+            # =====================================================
+            minibodega = None
+
+            if salida.destino == "opcion1":
+                if not salida.ruta_id:
+                    messages.error(request, "La salida está marcada como Ruta, pero no tiene una ruta asignada.")
+                    return redirect("detalle_salida", salida_id=salida.id)
+
+                if salida.estado_aplicacion not in ["pendiente", "aplicada"]:
+                    messages.error(request, "La salida no tiene un estado de aplicación válido.")
+                    return redirect("detalle_salida", salida_id=salida.id)
+
+                if salida.estado_aplicacion == "aplicada":
+                    minibodega = MiniBodega.objects.select_for_update().filter(
+                        ruta_id=salida.ruta_id
+                    ).first()
+
+                    if not minibodega:
+                        messages.error(request, "No se encontró la MiniBodega correspondiente a esta ruta.")
+                        return redirect("detalle_salida", salida_id=salida.id)
+
+            # =====================================================
+            # OBTENER VARIACIÓN
+            # =====================================================
             variacion = ProductoVariacion.objects.select_for_update().select_related(
                 "producto", "presentacion"
-            ).filter(id=variacion_id, producto__estado=True, presentacion__estado=True).first()
+            ).filter(
+                id=variacion_id,
+                producto__estado=True,
+                presentacion__estado=True
+            ).first()
 
             if not variacion:
                 messages.error(request, "El producto seleccionado no existe o está inactivo.")
                 return redirect("detalle_salida", salida_id=salida.id)
 
+            # =====================================================
+            # VALIDAR PRODUCTO DUPLICADO
+            # =====================================================
             if DetalleSalidaPTerminado.objects.filter(
                 salida_p_terminado=salida, producto_variacion=variacion
             ).exists():
                 messages.error(request, "Este producto y presentación ya están registrados en la salida.")
                 return redirect("detalle_salida", salida_id=salida.id)
 
+            # =====================================================
+            # VALIDAR STOCK PRINCIPAL
+            # =====================================================
             if variacion.stock < cantidad:
                 messages.error(request, "No hay suficiente stock en el almacén para agregar este producto.")
                 return redirect("detalle_salida", salida_id=salida.id)
 
-            minibodega = None
-            if salida.destino == "opcion1":
-                if not salida.ruta_id:
-                    messages.error(request, "La salida está marcada como Ruta, pero no tiene una ruta asignada.")
-                    return redirect("detalle_salida", salida_id=salida.id)
-
-                minibodega = MiniBodega.objects.select_for_update().filter(ruta_id=salida.ruta_id).first()
-                if not minibodega:
-                    messages.error(request, "No se encontró la MiniBodega correspondiente a esta ruta.")
-                    return redirect("detalle_salida", salida_id=salida.id)
-
-            # Descontar del almacén principal
+            # =====================================================
+            # DESCONTAR DEL ALMACÉN PRINCIPAL
+            # =====================================================
             variacion.stock -= cantidad
             variacion.save(update_fields=["stock"])
 
-            # Agregar a la MiniBodega cuando el destino sea Ruta
+            # =====================================================
+            # ACTUALIZAR MINIBODEGA SI LA SALIDA ESTÁ APLICADA
+            # =====================================================
             if minibodega:
                 detalle_mb, creado = MiniBodegaDetalle.objects.select_for_update().get_or_create(
-                    mini_bodega=minibodega, producto_variacion=variacion,
-                    defaults={"cantidad_inicial": Decimal("0"), "cantidad_actual": Decimal("0")}
+                    mini_bodega=minibodega,
+                    producto_variacion=variacion,
+                    defaults={
+                        "cantidad_inicial": Decimal("0"),
+                        "cantidad_actual": Decimal("0")
+                    }
                 )
+
                 detalle_mb.cantidad_actual += cantidad
                 detalle_mb.cantidad_inicial = detalle_mb.cantidad_actual
-                detalle_mb.save(update_fields=["cantidad_actual", "cantidad_inicial"])
 
-            # Registrar el nuevo detalle de salida
+                detalle_mb.save(update_fields=[
+                    "cantidad_actual", "cantidad_inicial"
+                ])
+
+            # =====================================================
+            # REGISTRAR NUEVO DETALLE DE SALIDA
+            # =====================================================
             detalle = DetalleSalidaPTerminado.objects.create(
-                salida_p_terminado=salida, producto_variacion=variacion,
-                cantidad=cantidad, precio_unitario=variacion.precio
+                salida_p_terminado=salida,
+                producto_variacion=variacion,
+                cantidad=cantidad,
+                precio_unitario=variacion.precio
             )
 
-            # Registrar en el historial de correcciones
+            # =====================================================
+            # REGISTRAR HISTORIAL DE CORRECCIÓN
+            # =====================================================
             CorreccionPTerminado.objects.create(
-                salida=salida, detalle_salida=detalle, tipo_correccion="agregar",
-                producto_nuevo=variacion, cantidad_nueva=cantidad, usuario=request.user
+                salida=salida,
+                detalle_salida=detalle,
+                tipo_correccion="agregar",
+                producto_nuevo=variacion,
+                cantidad_nueva=cantidad,
+                usuario=request.user
             )
 
             messages.success(request, "Producto agregado correctamente a la salida.")
@@ -2601,26 +2875,96 @@ def historial_salidas(request):
     """
     Muestra el historial de salidas de producto terminado.
 
-    Permite filtrar por rango de fechas y nombre de producto,
-    mostrando únicamente las salidas que contienen coincidencias
-    en sus detalles. Conserva el indicador de correcciones.
+    Permite filtrar por rango de fechas, nombre de producto y estado
+    de aplicación, conservando el indicador de correcciones.
+
+    Permite consultar todas las salidas pendientes sin importar
+    su fecha de registro e identifica las salidas pendientes atrasadas.
+
+    Determina los permisos de confirmación según el rol del usuario
+    y la fecha de registro de cada salida.
+
+    Notes:
+        - Producto Terminado puede confirmar salidas del día actual.
+        - Los administradores pueden confirmar salidas de días anteriores.
+        - Recursos Humanos únicamente puede consultar las salidas.
+        - Los contadores de pendientes son independientes de los filtros.
     """
     hoy = timezone.localdate()
     desde = request.GET.get("desde") or hoy.strftime("%Y-%m-%d")
     hasta = request.GET.get("hasta") or hoy.strftime("%Y-%m-%d")
     producto = request.GET.get("producto", "").strip()
+    estado_aplicacion = request.GET.get("estado_aplicacion", "")
+    ver_pendientes = request.GET.get("ver_pendientes") == "1"
 
+    # =========================================================
+    # PERMISOS DE CONFIRMACIÓN
+    # =========================================================
+    nombre_rol = request.user.rol.nombre if request.user.rol else ""
+
+    es_administrador = (
+        request.user.is_superuser or nombre_rol == "Administrador"
+    )
+
+    puede_confirmar = (
+        es_administrador or nombre_rol == "Producto Terminado"
+    )
+
+    # =========================================================
+    # CONTADORES GENERALES DE SALIDAS PENDIENTES
+    # =========================================================
+    pendientes = SalidaPTerminado.objects.filter(
+        destino="opcion1",
+        estado_aplicacion="pendiente"
+    )
+
+    total_pendientes = pendientes.count()
+
+    total_pendientes_atrasadas = pendientes.filter(
+        fecha_salida__date__lt=hoy
+    ).count()
+
+    total_pendientes_hoy = pendientes.filter(
+        fecha_salida__date=hoy
+    ).count()
+
+    # =========================================================
+    # CONSULTA PRINCIPAL
+    # =========================================================
     salidas = (
         SalidaPTerminado.objects
-        .select_related("usuario", "ruta")
+        .select_related("usuario", "ruta", "usuario_aplicacion")
         .annotate(
             fue_corregida=Exists(
                 CorreccionPTerminado.objects.filter(salida=OuterRef("pk"))
             )
         )
-        .filter(fecha_salida__date__gte=desde, fecha_salida__date__lte=hasta)
     )
 
+    # =========================================================
+    # FILTROS DE FECHA Y ESTADO DE APLICACIÓN
+    # =========================================================
+    if ver_pendientes:
+        salidas = salidas.filter(
+            destino="opcion1",
+            estado_aplicacion="pendiente"
+        )
+        estado_aplicacion = "pendiente"
+
+    else:
+        salidas = salidas.filter(
+            fecha_salida__date__gte=desde,
+            fecha_salida__date__lte=hasta
+        )
+
+        if estado_aplicacion in ["pendiente", "aplicada", "no_aplica"]:
+            salidas = salidas.filter(
+                estado_aplicacion=estado_aplicacion
+            )
+
+    # =========================================================
+    # FILTRO POR PRODUCTO
+    # =========================================================
     if producto:
         salidas = salidas.filter(
             Exists(
@@ -2631,14 +2975,201 @@ def historial_salidas(request):
             )
         )
 
-    salidas = salidas.order_by("-fecha_salida")
+    salidas = list(salidas.order_by("-fecha_salida"))
+
+    # =========================================================
+    # IDENTIFICAR SALIDAS ATRASADAS Y PERMISOS
+    # =========================================================
+    for salida in salidas:
+        fecha_salida = timezone.localdate(salida.fecha_salida)
+
+        salida.es_pendiente_atrasada = (
+            salida.estado_aplicacion == "pendiente"
+            and fecha_salida < hoy
+        )
+
+        salida.puede_confirmar = (
+            puede_confirmar
+            and salida.destino == "opcion1"
+            and salida.ruta_id is not None
+            and salida.estado_aplicacion == "pendiente"
+            and (
+                fecha_salida == hoy
+                or (fecha_salida < hoy and es_administrador)
+            )
+        )
 
     return render(request, "ProductoTerminado/salidas/historial_salidas.html", {
         "salidas": salidas,
         "desde": desde,
         "hasta": hasta,
-        "producto": producto
+        "producto": producto,
+        "estado_aplicacion": estado_aplicacion,
+        "ver_pendientes": ver_pendientes,
+        "total_pendientes": total_pendientes,
+        "total_pendientes_hoy": total_pendientes_hoy,
+        "total_pendientes_atrasadas": total_pendientes_atrasadas,
+        "es_administrador": es_administrador,
+        "puede_confirmar": puede_confirmar,
     })
+
+@login_required
+@requiere_roles("Producto Terminado")
+@require_POST
+def confirmar_salida_minibodega(request, salida_id):
+    """
+    Aplica una salida pendiente al inventario de una minibodega.
+
+    Consulta la salida y sus detalles actuales, agregando las
+    cantidades correspondientes al inventario de la minibodega
+    asociada a la ruta.
+
+    Las salidas del día pueden ser confirmadas por Producto Terminado
+    o un Administrador. Las salidas de días anteriores únicamente
+    pueden ser confirmadas por un Administrador o superusuario.
+
+    Registra la fecha y el usuario que realizó la aplicación,
+    evitando que una misma salida pueda aplicarse más de una vez.
+
+    Args:
+        request (HttpRequest): Solicitud HTTP de confirmación.
+        salida_id (int): Identificador de la salida pendiente.
+
+    Returns:
+        HttpResponseRedirect: Redirige al historial de salidas.
+
+    Notes:
+        - Únicamente acepta solicitudes POST.
+        - Solo permite confirmar salidas pendientes con destino Ruta.
+        - No vuelve a descontar el stock de Producto Terminado.
+        - No modifica el estado de apertura o cierre de la minibodega.
+        - Utiliza los detalles actuales de la salida.
+        - Realiza las operaciones dentro de una transacción atómica.
+    """
+    try:
+        with transaction.atomic():
+            salida = get_object_or_404(
+                SalidaPTerminado.objects.select_for_update(),
+                id=salida_id
+            )
+
+            # =========================================================
+            # VALIDAR DESTINO Y ESTADO DE LA SALIDA
+            # =========================================================
+            if salida.destino != "opcion1" or not salida.ruta_id:
+                messages.error(request, "La salida no corresponde a una ruta válida.")
+                return redirect("historial_salidasPT")
+
+            if salida.estado_aplicacion != "pendiente":
+                messages.error(request, "La salida no se encuentra pendiente de aplicar.")
+                return redirect("historial_salidasPT")
+
+            # =========================================================
+            # VALIDAR FECHA Y PERMISOS
+            # =========================================================
+            hoy = timezone.localdate()
+            fecha_salida = timezone.localdate(salida.fecha_salida)
+
+            es_administrador = (
+                request.user.is_superuser or
+                (
+                    request.user.rol and
+                    request.user.rol.nombre == "Administrador"
+                )
+            )
+
+            if fecha_salida > hoy:
+                messages.error(request, "No se puede aplicar una salida con fecha futura.")
+                return redirect("historial_salidasPT")
+
+            if fecha_salida < hoy and not es_administrador:
+                messages.error(
+                    request,
+                    "Únicamente un administrador puede aplicar salidas de días anteriores."
+                )
+                return redirect("historial_salidasPT")
+
+            # =========================================================
+            # OBTENER LOS DETALLES ACTUALES DE LA SALIDA
+            # =========================================================
+            detalles = list(
+                DetalleSalidaPTerminado.objects.select_for_update()
+                .filter(salida_p_terminado=salida)
+                .order_by("producto_variacion_id")
+            )
+
+            if not detalles:
+                messages.error(request, "La salida no contiene productos para aplicar.")
+                return redirect("historial_salidasPT")
+
+            if any(detalle.cantidad <= 0 for detalle in detalles):
+                messages.error(request, "La salida contiene cantidades no válidas.")
+                return redirect("historial_salidasPT")
+
+            # =========================================================
+            # OBTENER O CREAR LA MINIBODEGA
+            # =========================================================
+            ruta = salida.ruta
+
+            minibodega, creada = MiniBodega.objects.select_for_update().get_or_create(
+                ruta=ruta,
+                defaults={
+                    "fecha": hoy,
+                    "usuario": ruta.usuario,
+                    "vehiculo": ruta.vehiculo,
+                    "estado": True
+                }
+            )
+
+            if not creada:
+                if minibodega.usuario != ruta.usuario or minibodega.vehiculo != ruta.vehiculo:
+                    minibodega.usuario = ruta.usuario
+                    minibodega.vehiculo = ruta.vehiculo
+                    minibodega.save()
+
+            # =========================================================
+            # APLICAR PRODUCTOS A LA MINIBODEGA
+            # =========================================================
+            for detalle in detalles:
+                mb_detalle, creado = MiniBodegaDetalle.objects.select_for_update().get_or_create(
+                    mini_bodega=minibodega,
+                    producto_variacion_id=detalle.producto_variacion_id,
+                    defaults={
+                        "cantidad_inicial": Decimal("0.00"),
+                        "cantidad_actual": Decimal("0.00")
+                    }
+                )
+
+                mb_detalle.cantidad_actual += detalle.cantidad
+                mb_detalle.cantidad_inicial = mb_detalle.cantidad_actual
+                mb_detalle.save()
+
+            # =========================================================
+            # REGISTRAR LA APLICACIÓN DE LA SALIDA
+            # =========================================================
+            salida.estado_aplicacion = "aplicada"
+            salida.fecha_aplicacion = timezone.now()
+            salida.usuario_aplicacion = request.user
+
+            salida.save(update_fields=[
+                "estado_aplicacion",
+                "fecha_aplicacion",
+                "usuario_aplicacion"
+            ])
+
+    except Http404:
+        raise
+
+    except Exception as e:
+        messages.error(request, f"Error al aplicar la salida: {str(e)}")
+        return redirect("historial_salidasPT")
+
+    messages.success(
+        request,
+        f"La salida #{salida.id} se aplicó correctamente a la minibodega de {ruta.nombre}."
+    )
+
+    return redirect("historial_salidasPT")
 
 
 @login_required
@@ -2653,6 +3184,11 @@ def detalle_salida(request, salida_id):
     Identifica si pertenece a un catálogo normal o especial para
     obtener las variaciones correspondientes y determina si la
     salida fue registrada durante el día actual.
+
+    Muestra el estado de aplicación de la salida, la fecha y el
+    usuario que la aplicó, cuando corresponda.
+
+    Identifica las salidas pendientes de días anteriores.
 
     Permite editar la nota mediante POST, siempre que el usuario
     tenga los permisos necesarios.
@@ -2676,15 +3212,21 @@ def detalle_salida(request, salida_id):
         nota: "Salida para reparto"
 
     Notes:
-        - Requiere autenticación y el rol Producto Terminado
-          o Recursos Humanos para acceder.
+        - Requiere autenticación y el rol Producto Terminado,
+          Recursos Humanos o Administrador para acceder.
         - La edición de notas requiere ser superusuario o tener
           el rol Administrador o Producto Terminado.
         - El indicador 'es_hoy' permite identificar las salidas
           registradas durante el día actual.
+        - El indicador 'es_pendiente_atrasada' identifica las salidas
+          pendientes registradas en días anteriores.
+        - La confirmación de salidas se realiza exclusivamente
+          desde el historial de salidas.
     """
     salida = get_object_or_404(
-        SalidaPTerminado.objects.select_related("usuario", "ruta"), id=salida_id
+        SalidaPTerminado.objects.select_related(
+            "usuario", "ruta", "usuario_aplicacion"
+        ), id=salida_id
     )
 
     # =========================================================
@@ -2716,9 +3258,17 @@ def detalle_salida(request, salida_id):
     )
 
     # =========================================================
-    # SABER SI LA SALIDA ES DE HOY
+    # FECHA Y ESTADO DE APLICACIÓN DE LA SALIDA
     # =========================================================
-    es_hoy = timezone.localtime(salida.fecha_salida).date() == timezone.localdate()
+    hoy = timezone.localdate()
+    fecha_salida = timezone.localdate(salida.fecha_salida)
+
+    es_hoy = fecha_salida == hoy
+
+    es_pendiente_atrasada = (
+        salida.estado_aplicacion == "pendiente"
+        and fecha_salida < hoy
+    )
 
     # =========================================================
     # DETERMINAR CATÁLOGO DE LA SALIDA
@@ -2776,6 +3326,7 @@ def detalle_salida(request, salida_id):
         "detalles": detalles,
         "total_salida": total_salida,
         "es_hoy": es_hoy,
+        "es_pendiente_atrasada": es_pendiente_atrasada,
         "variaciones": variaciones,
         "correcciones": correcciones,
     })

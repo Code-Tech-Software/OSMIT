@@ -5,7 +5,7 @@ $(document).ready(function () {
 
     $('#entradasTable').DataTable({
         pageLength: 25,
-        responsive: true,
+        responsive: false,
         order: [[1, 'desc']],
         language: {
             emptyTable: 'No hay entradas registradas',

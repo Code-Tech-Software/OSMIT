@@ -1,7 +1,7 @@
 from django.urls import path
 
 from ProductoTerminado import views
-from ProductoTerminado.views import indicadores_de_produccion
+from ProductoTerminado.views import confirmar_salida_minibodega, indicadores_de_produccion
 
 urlpatterns = [
     path('agregar-producto/', views.agregar_producto, name='agregar_productoPT'),
@@ -34,6 +34,7 @@ urlpatterns = [
 
     path('historial-salidas/', views.historial_salidas, name='historial_salidasPT'),
     path('salida/<int:salida_id>/detalle', views.detalle_salida, name='detalle_salida'),
+    path('salida/<int:salida_id>/confirmar/',confirmar_salida_minibodega,name='confirmar_salida_minibodega'),
 
     path('cortes/realizar/', views.realizar_corte_pt, name='realizar_corte_pt' ),
     path('cortes/',views.lista_cortes_pt,name='lista_cortes_pt'),

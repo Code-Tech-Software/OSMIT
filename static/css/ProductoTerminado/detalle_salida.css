@@ -120,3 +120,142 @@ body.dark-mode .modal-detalle-pt .text-muted,
     #detalleSalidaPT .tabla-card { padding: 15px; }
     #detalleSalidaPT .titulo-pagina { font-size: 1.4rem; }
 }
+
+/* =========================================
+   ESTADOS DE APLICACIÓN
+========================================= */
+#detalleSalidaPT .info-card .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 7px 10px;
+    font-size: .8rem;
+    font-weight: 600;
+    border-radius: 6px;
+}
+#detalleSalidaPT .info-card .badge.bg-warning {
+    background-color: #fff3cd !important;
+    color: #856404 !important;
+    border: 1px solid #ffe69c;
+}
+#detalleSalidaPT .info-card .badge.bg-success {
+    background-color: #d1e7dd !important;
+    color: #0f5132 !important;
+    border: 1px solid #a3cfbb;
+}
+#detalleSalidaPT .info-card .badge.bg-danger {
+    background-color: #f8d7da !important;
+    color: #842029 !important;
+    border: 1px solid #f1aeb5;
+}
+#detalleSalidaPT .info-card .badge.bg-secondary {
+    background-color: #e9ecef !important;
+    color: #495057 !important;
+    border: 1px solid #ced4da;
+}
+
+/* =========================================
+   AVISOS DE SALIDAS PENDIENTES
+========================================= */
+#detalleSalidaPT .alert {
+    padding: 14px 18px;
+    border-radius: 8px;
+    font-size: .95rem;
+    line-height: 1.6;
+}
+#detalleSalidaPT .alert-warning {
+    background-color: #fff3cd;
+    color: #856404;
+    border-color: #ffe69c;
+}
+#detalleSalidaPT .alert-danger {
+    background-color: #f8d7da;
+    color: #842029;
+    border-color: #f1aeb5;
+}
+
+/* =========================================
+   MODO OSCURO - ESTADOS DE APLICACIÓN
+========================================= */
+body.dark-mode #detalleSalidaPT .info-card .badge.bg-warning,
+[data-bs-theme="dark"] #detalleSalidaPT .info-card .badge.bg-warning {
+    background-color: #493b15 !important;
+    color: #ffda6a !important;
+    border-color: #806515;
+}
+body.dark-mode #detalleSalidaPT .info-card .badge.bg-success,
+[data-bs-theme="dark"] #detalleSalidaPT .info-card .badge.bg-success {
+    background-color: #193b2d !important;
+    color: #a3cfbb !important;
+    border-color: #356c53;
+}
+body.dark-mode #detalleSalidaPT .info-card .badge.bg-danger,
+[data-bs-theme="dark"] #detalleSalidaPT .info-card .badge.bg-danger {
+    background-color: #49252b !important;
+    color: #f1aeb5 !important;
+    border-color: #84353e;
+}
+body.dark-mode #detalleSalidaPT .info-card .badge.bg-secondary,
+[data-bs-theme="dark"] #detalleSalidaPT .info-card .badge.bg-secondary {
+    background-color: #37414d !important;
+    color: #ced4da !important;
+    border-color: #596575;
+}
+
+/* =========================================
+   MODO OSCURO - AVISOS
+========================================= */
+body.dark-mode #detalleSalidaPT .alert-warning,
+body.dark-mode .modal-detalle-pt .alert-warning,
+[data-bs-theme="dark"] #detalleSalidaPT .alert-warning,
+[data-bs-theme="dark"] .modal-detalle-pt .alert-warning {
+    background-color: #493b15;
+    color: #ffda6a;
+    border-color: #806515;
+}
+body.dark-mode #detalleSalidaPT .alert-danger,
+[data-bs-theme="dark"] #detalleSalidaPT .alert-danger {
+    background-color: #49252b;
+    color: #f1aeb5;
+    border-color: #84353e;
+}
+
+/* =========================================
+   MODO OSCURO - FORMULARIO AGREGAR PRODUCTO
+========================================= */
+body.dark-mode #detalleSalidaPT .form-control,
+body.dark-mode #detalleSalidaPT .form-select,
+[data-bs-theme="dark"] #detalleSalidaPT .form-control,
+[data-bs-theme="dark"] #detalleSalidaPT .form-select {
+    background-color: #303844;
+    color: #e9ecef;
+    border-color: #49515b;
+    color-scheme: dark;
+}
+body.dark-mode #detalleSalidaPT .form-control:focus,
+body.dark-mode #detalleSalidaPT .form-select:focus,
+[data-bs-theme="dark"] #detalleSalidaPT .form-control:focus,
+[data-bs-theme="dark"] #detalleSalidaPT .form-select:focus {
+    border-color: #80b6ff;
+}
+body.dark-mode #detalleSalidaPT .form-select:disabled,
+[data-bs-theme="dark"] #detalleSalidaPT .form-select:disabled {
+    opacity: .65;
+    cursor: not-allowed;
+}
+body.dark-mode #detalleSalidaPT .border-top,
+[data-bs-theme="dark"] #detalleSalidaPT .border-top {
+    border-color: var(--ds-borde) !important;
+}
+
+/* =========================================
+   RESPONSIVE - AVISOS
+========================================= */
+@media (max-width: 768px) {
+    #detalleSalidaPT .alert {
+        padding: 12px 14px;
+        font-size: .85rem;
+    }
+    #detalleSalidaPT .info-card .badge {
+        font-size: .75rem;
+    }
+}

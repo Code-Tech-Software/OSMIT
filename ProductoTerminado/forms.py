@@ -148,12 +148,23 @@ class CorteInventarioPTerminadoForm(forms.ModelForm):
 
 
 class SalidaForm(forms.ModelForm):
+    MODO_APLICACION_CHOICES = (
+        ('inmediata', 'Aplicar inmediatamente'),
+        ('pendiente', 'Dejar pendiente de aplicar'),
+    )
+
+    modo_aplicacion = forms.ChoiceField(
+        choices=MODO_APLICACION_CHOICES,
+        widget=forms.RadioSelect(attrs={'class': 'form-check-input'}),
+        required=False,
+        label="Modo de aplicación"
+    )
+
     class Meta:
         model = SalidaPTerminado
         fields = ['ruta', 'destino', 'nota']
 
         widgets = {
-
             'ruta': forms.Select(attrs={'class': 'form-control'}),
             'destino': forms.Select(attrs={'class': 'form-control'}),
             'nota': forms.Textarea(attrs={
@@ -162,6 +173,24 @@ class SalidaForm(forms.ModelForm):
                 'placeholder': 'Detalles adicionales (opcional)...'
             }),
         }
+
+    def __init__(self, *args, **kwargs):
+        self.requerir_modo_aplicacion = kwargs.pop('requerir_modo_aplicacion', False)
+        super().__init__(*args, **kwargs)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        destino = cleaned_data.get('destino')
+        modo_aplicacion = cleaned_data.get('modo_aplicacion')
+
+        if self.requerir_modo_aplicacion and destino == 'opcion1':
+            if not modo_aplicacion:
+                self.add_error(
+                    'modo_aplicacion',
+                    'Debes seleccionar un modo de aplicación para la salida.'
+                )
+
+        return cleaned_data
 
 
 

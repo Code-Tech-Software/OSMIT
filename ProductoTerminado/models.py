@@ -145,12 +145,23 @@ class SalidaPTerminado(models.Model):
         ('opcion3', 'Maestro'),
         ('opcion4', 'Otros'),
     )
+
+    ESTADO_APLICACION_CHOICES = (
+        ('pendiente', 'Pendiente'),
+        ('aplicada', 'Aplicada'),
+        ('no_aplica', 'No aplica'),
+    )
+
     fecha_salida = models.DateTimeField()
     usuario = models.ForeignKey(User, on_delete=models.CASCADE)
     ruta = models.ForeignKey(Ruta, on_delete=models.SET_NULL, null=True, blank=True)
 
-    destino = models.CharField(max_length=255, choices=DESTINO_CHOICES,default="opcion1")
+    destino = models.CharField(max_length=255, choices=DESTINO_CHOICES, default="opcion1")
     nota = models.TextField(null=True, blank=True)
+
+    estado_aplicacion = models.CharField(max_length=15, choices=ESTADO_APLICACION_CHOICES, null=True, blank=True)
+    fecha_aplicacion = models.DateTimeField(null=True, blank=True)
+    usuario_aplicacion = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="salidas_aplicadas")
 
     def __str__(self):
         return f"Salida {self.id}"

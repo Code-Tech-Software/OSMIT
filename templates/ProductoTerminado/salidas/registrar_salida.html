@@ -1,134 +1,179 @@
-
 {% extends "Base/Sidebar.html" %}
 {% load static %}
 {% block content %}
-<link rel="stylesheet" href="{% static 'css/base/coloresCustom.css' %}">
-<link rel="stylesheet" href="https://cdn.datatables.net/2.2.2/css/dataTables.dataTables.min.css">
-<link rel="stylesheet" href="https://cdn.datatables.net/fixedheader/4.0.1/css/fixedHeader.dataTables.min.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/notyf@3.10.0/notyf.min.css">
-<link rel="stylesheet" href="{% static 'css/ProductoTerminado/registrar_salida.css' %}">
-
-<div id="registrarSalidaPT"
-     data-url-stock="{% url 'obtener_stock_productos_pt' %}"
-     data-gif-advertencia="{% static 'img/Animacion_de_repartidor.gif' %}">
-    <div>
-        <span class="fw-bold">Inventario</span>
-        <span class="mx-2">|</span>
-        <span class="text-secondary">Registrar Salida de Productos</span>
-    </div>
-
-    <div class="custom-card mt-4">
-        <form id="salidaForm" method="post">
-            {% csrf_token %}
-            <div class="row mb-4">
-                <div class="col-md-6" id="contenedorRuta">
-                    {{ form.ruta.label_tag }}
-                    {{ form.ruta }}
-                    {% for error in form.ruta.errors %}
-                    <div class="text-danger small">{{ error }}</div>
-                    {% endfor %}
-                </div>
-                <div class="col-md-6">
-                    {{ form.destino.label_tag }}
-                    {{ form.destino }}
-                    {% for error in form.destino.errors %}
-                    <div class="text-danger small">{{ error }}</div>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <div class="d-flex justify-content-end align-items-center mb-3">
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                           id="ordenPersonalizado" {% if usar_orden_personalizado %}checked{% endif %}>
-                    <label class="form-check-label fw-semibold" for="ordenPersonalizado">Orden de ruta</label>
-                </div>
-            </div>
-
-            <div class="table-responsive">
-                <table id="productosTable" class="table table-striped table-bordered align-middle text-center">
-                    <thead class="table-light">
-                        <tr>
-                            <th class="text-start">Producto</th>
-                            {% for pres in presentaciones %}
-                            <th>{{ pres }}</th>
-                            {% endfor %}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for fila in productos_matriz %}
-                        <tr>
-                            <td class="text-start fw-bold">{{ fila.producto.nombre }}</td>
-                            {% for celda in fila.celdas %}
-                            <td>
-                                {% if celda.existe %}
-                                <input type="number" step="any" min="0" max="{{ celda.stock }}"
-                                       name="cantidad_{{ celda.variacion_id }}"
-                                       data-prod="{{ fila.producto.nombre }}"
-                                       data-pres="{{ celda.nombre_presentacion }}"
-                                       data-stock="{{ celda.stock }}"
-                                       class="form-control w-100 cantidad-input"
-                                       placeholder="0.0">
-                                <div class="mb-1 stock-contenedor">
-                                    <span class="text-muted">Stock:</span>
-                                    <span class="stock-valor {% if celda.stock == 0 %}text-danger fw-bold{% elif celda.stock <= celda.stock_min %}text-warning fw-bold{% else %}text-muted{% endif %}">
-                                        {{ celda.stock }}
-                                    </span>
-                                </div>
-                                {% else %}
-                                <span class="text-muted celda-vacia">---</span>
-                                {% endif %}
-                            </td>
-                            {% endfor %}
-                        </tr>
+    <link rel="stylesheet" href="{% static 'css/base/coloresCustom.css' %}">
+    <link rel="stylesheet"
+          href="https://cdn.datatables.net/2.2.2/css/dataTables.dataTables.min.css">
+    <link rel="stylesheet"
+          href="https://cdn.datatables.net/fixedheader/4.0.1/css/fixedHeader.dataTables.min.css">
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/notyf@3.10.0/notyf.min.css">
+    <link rel="stylesheet"
+          href="{% static 'css/ProductoTerminado/registrar_salida.css' %}">
+    <div id="registrarSalidaPT"
+         data-url-stock="{% url 'obtener_stock_productos_pt' %}"
+         data-gif-advertencia="{% static 'img/Animacion_de_repartidor.gif' %}">
+        <div>
+            <span class="fw-bold">Inventario</span>
+            <span class="mx-2">|</span>
+            <span class="text-secondary">Registrar Salida de Productos</span>
+        </div>
+        <div class="custom-card mt-4">
+            <form id="salidaForm" method="post">
+                {% csrf_token %}
+                <div class="row mb-4">
+                    <div class="col-md-6" id="contenedorRuta">
+                        {{ form.ruta.label_tag }}
+                        {{ form.ruta }}
+                        {% for error in form.ruta.errors %}
+                            <div class="text-danger small">{{ error }}</div>
                         {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-
-            <div class="mt-3">
-                <label for="{{ form.nota.id_for_label }}" class="form-label fw-semibold">Nota (opcional):</label>
-                {{ form.nota }}
-                {% for error in form.nota.errors %}
-                <div class="text-danger small">{{ error }}</div>
-                {% endfor %}
-            </div>
-
-            <div class="text-end mt-4">
-                <button type="submit" class="btn btn-custom-danger" id="submitBtn">
-                    <i class="bi bi-box-arrow-up"></i> Registrar Salida
-                </button>
-            </div>
-        </form>
+                    </div>
+                    <div class="col-md-6">
+                        {{ form.destino.label_tag }}
+                        {{ form.destino }}
+                        {% for error in form.destino.errors %}
+                            <div class="text-danger small">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div id="contenedorModoAplicacion" class="mb-4">
+                    <label class="form-label fw-semibold">Modo de aplicación</label>
+                    <div class="row g-3">
+                        {% for opcion in form.modo_aplicacion %}
+                            <div class="col-md-6">
+                                <label class="opcion-aplicacion" for="{{ opcion.id_for_label }}">
+                                    {{ opcion.tag }}
+                                    <div class="opcion-aplicacion-contenido">
+                                        {% if opcion.data.value == "inmediata" %}
+                                            <div class="fw-semibold">
+                                                <i class="bi bi-lightning-charge me-1"></i>
+                                                Aplicar inmediatamente
+                                            </div>
+                                            <div class="opcion-aplicacion-descripcion">
+                                                Actualiza el inventario de Producto Terminado
+                                                y de la minibodega inmediatamente.
+                                            </div>
+                                        {% else %}
+                                            <div class="fw-semibold">
+                                                <i class="bi bi-clock-history me-1"></i>
+                                                Dejar pendiente de aplicar
+                                            </div>
+                                            <div class="opcion-aplicacion-descripcion">
+                                                Descuenta el stock de Producto Terminado.
+                                                La minibodega se actualizará al confirmar la salida.
+                                            </div>
+                                        {% endif %}
+                                    </div>
+                                </label>
+                            </div>
+                        {% endfor %}
+                    </div>
+                    {% for error in form.modo_aplicacion.errors %}
+                        <div class="text-danger small mt-2">{{ error }}</div>
+                    {% endfor %}
+                </div>
+                <div class="d-flex justify-content-end align-items-center mb-3">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input"
+                               type="checkbox"
+                               role="switch"
+                               id="ordenPersonalizado"
+                               {% if usar_orden_personalizado %}checked{% endif %}>
+                        <label class="form-check-label fw-semibold" for="ordenPersonalizado">Orden de ruta</label>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table id="productosTable"
+                           class="table table-striped table-bordered align-middle text-center">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="text-start">Producto</th>
+                                {% for pres in presentaciones %}
+                                    <th>{{ pres }}</th>
+                                {% endfor %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for fila in productos_matriz %}
+                                <tr>
+                                    <td class="text-start fw-bold">{{ fila.producto.nombre }}</td>
+                                    {% for celda in fila.celdas %}
+                                        <td>
+                                            {% if celda.existe %}
+                                                <input type="number"
+                                                       step="any"
+                                                       min="0"
+                                                       max="{{ celda.stock }}"
+                                                       name="cantidad_{{ celda.variacion_id }}"
+                                                       data-prod="{{ fila.producto.nombre }}"
+                                                       data-pres="{{ celda.nombre_presentacion }}"
+                                                       data-stock="{{ celda.stock }}"
+                                                       class="form-control w-100 cantidad-input"
+                                                       placeholder="0.0">
+                                                <div class="mb-1 stock-contenedor">
+                                                    <span class="text-muted">Stock:</span>
+                                                    <span class="stock-valor {% if celda.stock == 0 %}text-danger fw-bold{% elif celda.stock <= celda.stock_min %}text-warning fw-bold{% else %}text-muted{% endif %}">
+                                                        {{ celda.stock }}
+                                                    </span>
+                                                </div>
+                                            {% else %}
+                                                <span class="text-muted celda-vacia">---</span>
+                                            {% endif %}
+                                        </td>
+                                    {% endfor %}
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="mt-3">
+                    <label for="{{ form.nota.id_for_label }}" class="form-label fw-semibold">Nota (opcional):</label>
+                    {{ form.nota }}
+                    {% for error in form.nota.errors %}
+                        <div class="text-danger small">{{ error }}</div>
+                    {% endfor %}
+                </div>
+                <div class="text-end mt-4">
+                    <button type="submit" class="btn btn-custom-danger" id="submitBtn" disabled>
+                        <i class="bi bi-box-arrow-up"></i> Registrar Salida
+                    </button>
+                </div>
+            </form>
+        </div>
     </div>
-</div>
-
-<div class="modal fade" id="confirmModal" tabindex="-1" aria-labelledby="confirmModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title" id="confirmModalLabel">Confirmar salida de productos</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
-            </div>
-            <div class="modal-body">
-                <h6>Resumen de productos seleccionados:</h6>
-                <div id="resumenSalida"></div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                <button type="button" class="btn btn-custom-danger" id="confirmSubmit">
-                    Confirmar y registrar
-                </button>
+    <div class="modal fade"
+         id="confirmModal"
+         tabindex="-1"
+         aria-labelledby="confirmModalLabel"
+         aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="confirmModalLabel">Confirmar salida de productos</h5>
+                    <button type="button"
+                            class="btn-close"
+                            data-bs-dismiss="modal"
+                            aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <h6>Resumen de productos seleccionados:</h6>
+                    <div id="resumenSalida"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="button"
+                            class="btn btn-custom-danger"
+                            id="confirmSubmit">Confirmar y registrar</button>
+                </div>
             </div>
         </div>
     </div>
-</div>
-
-{% include "Partials/notificaciones.html" %}
-<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="https://cdn.datatables.net/2.2.2/js/dataTables.min.js"></script>
-<script src="https://cdn.datatables.net/fixedheader/4.0.1/js/dataTables.fixedHeader.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/notyf@3.10.0/notyf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-<script src="{% static 'js/ProductoTerminado/registrar_salida.js' %}"></script>
+    {% include "Partials/notificaciones.html" %}
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.datatables.net/2.2.2/js/dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/fixedheader/4.0.1/js/dataTables.fixedHeader.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/notyf@3.10.0/notyf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="{% static 'js/ProductoTerminado/registrar_salida.js' %}"></script>
 {% endblock %}

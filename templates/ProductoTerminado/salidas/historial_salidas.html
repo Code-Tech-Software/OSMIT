@@ -5,35 +5,126 @@
           href="https://cdn.datatables.net/2.2.2/css/dataTables.dataTables.min.css">
     <link rel="stylesheet"
           href="{% static 'css/ProductoTerminado/historial_salidas.css' %}">
-    <div id="historialSalidasPT" class="container-fluid py-4">
+
+    <div id="historialSalidasPT"
+         class="container-fluid py-4"
+         data-gif-confirmacion="{% static 'img/Operario entrega mercancía con aprobación.gif' %}">
+
         <!-- ENCABEZADO -->
         <div class="mb-4">
             <h2 class="titulo-pagina">Inventario | Historial de Salidas</h2>
         </div>
+
+        <!-- CONTADORES DE SALIDAS PENDIENTES -->
+        <div class="row g-3 mb-4">
+            <div class="col-md-4">
+                <div class="contador-card contador-pendientes">
+                    <div>
+                        <div class="contador-titulo">Total pendientes</div>
+                        <div class="contador-valor">{{ total_pendientes }}</div>
+                    </div>
+                    <div class="contador-icono">
+                        <i class="bi bi-box-seam"></i>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="contador-card contador-hoy">
+                    <div>
+                        <div class="contador-titulo">Pendientes de hoy</div>
+                        <div class="contador-valor">{{ total_pendientes_hoy }}</div>
+                    </div>
+                    <div class="contador-icono">
+                        <i class="bi bi-clock-history"></i>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="contador-card contador-atrasadas">
+                    <div>
+                        <div class="contador-titulo">Pendientes atrasadas</div>
+                        <div class="contador-valor">{{ total_pendientes_atrasadas }}</div>
+                    </div>
+                    <div class="contador-icono">
+                        <i class="bi bi-exclamation-triangle"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- FILTROS -->
         <div class="filtros-card mb-4">
-            <form method="get" class="row g-3 align-items-end">
+            <form method="get" id="filtrosSalidasForm" class="row g-3 align-items-end">
+
                 <div class="col-md-3">
                     <label for="desde" class="form-label fw-semibold">Desde</label>
                     <input type="date"
                            id="desde"
                            name="desde"
                            class="form-control"
-                           value="{{ desde|default:'' }}">
+                           value="{{ desde|default:'' }}"
+                           {% if ver_pendientes %}disabled{% endif %}>
                 </div>
+
                 <div class="col-md-3">
                     <label for="hasta" class="form-label fw-semibold">Hasta</label>
                     <input type="date"
                            id="hasta"
                            name="hasta"
                            class="form-control"
-                           value="{{ hasta|default:'' }}">
+                           value="{{ hasta|default:'' }}"
+                           {% if ver_pendientes %}disabled{% endif %}>
                 </div>
-                <div class="col-md-6">
-                    <label for="producto" class="form-label fw-semibold">Buscar producto</label>
+
+                <div class="col-md-3">
+                    <label for="estado_aplicacion" class="form-label fw-semibold">
+                        Estado de aplicación
+                    </label>
+                    <select id="estado_aplicacion"
+                            name="estado_aplicacion"
+                            class="form-control"
+                            {% if ver_pendientes %}disabled{% endif %}>
+                        <option value="" {% if not estado_aplicacion %}selected{% endif %}>
+                            Todos
+                        </option>
+                        <option value="pendiente" {% if estado_aplicacion == "pendiente" %}selected{% endif %}>
+                            Pendiente
+                        </option>
+                        <option value="aplicada" {% if estado_aplicacion == "aplicada" %}selected{% endif %}>
+                            Aplicada
+                        </option>
+                        <option value="no_aplica" {% if estado_aplicacion == "no_aplica" %}selected{% endif %}>
+                            No aplica
+                        </option>
+                    </select>
+                </div>
+
+                <div class="col-md-3">
+                    <div class="form-check form-switch filtro-pendientes">
+                        <input class="form-check-input"
+                               type="checkbox"
+                               role="switch"
+                               id="ver_pendientes"
+                               name="ver_pendientes"
+                               value="1"
+                               {% if ver_pendientes %}checked{% endif %}>
+                        <label class="form-check-label fw-semibold" for="ver_pendientes">
+                            Ver todos los pendientes
+                        </label>
+                    </div>
+                </div>
+
+                <div class="col-12">
+                    <label for="producto" class="form-label fw-semibold">
+                        Buscar producto
+                    </label>
+
                     <div class="filtros-acciones">
                         <div class="buscador-producto {% if producto %}activo{% endif %}"
                              id="buscadorProducto">
+
                             <input type="text"
                                    id="producto"
                                    name="producto"
@@ -41,6 +132,7 @@
                                    placeholder="Ej. Pistache..."
                                    value="{{ producto|default:'' }}"
                                    aria-label="Buscar producto">
+
                             <button type="button"
                                     class="buscador-toggle"
                                     id="toggleBuscador"
@@ -60,12 +152,28 @@
                                 </svg>
                             </button>
                         </div>
-                        <button type="submit" class="btn btn-primary">Buscar</button>
-                        <a href="{% url 'historial_salidasPT' %}" class="btn btn-secondary">Limpiar</a>
+
+                        <button type="submit" class="btn btn-primary">
+                            Buscar
+                        </button>
+
+                        <a href="{% url 'historial_salidasPT' %}"
+                           class="btn btn-secondary">
+                            Limpiar
+                        </a>
                     </div>
                 </div>
             </form>
+
+            {% if ver_pendientes %}
+                <div class="aviso-filtro-pendientes mt-3">
+                    <i class="bi bi-info-circle me-1"></i>
+                    Se muestran las salidas pendientes de aplicar sin importar
+                    su fecha de registro.
+                </div>
+            {% endif %}
         </div>
+
         <!-- TABLA DE SALIDAS -->
         <div class="tabla-card">
             <div class="table-responsive">
@@ -80,16 +188,24 @@
                             <th>Ruta</th>
                             <th>Nota</th>
                             <th>Corregida</th>
-                            <th>Detalle</th>
+                            <th>Estado de aplicación</th>
+                            <th>Acciones</th>
                         </tr>
                     </thead>
+
                     <tbody>
                         {% for salida in salidas %}
                             <tr>
                                 <td>{{ salida.id }}</td>
-                                <td data-order="{{ salida.fecha_salida|date:'Y-m-d H:i:s' }}">{{ salida.fecha_salida|date:"d/m/Y H:i" }}</td>
+
+                                <td data-order="{{ salida.fecha_salida|date:'Y-m-d H:i:s' }}">
+                                    {{ salida.fecha_salida|date:"d/m/Y H:i" }}
+                                </td>
+
                                 <td>{{ salida.usuario.username }}</td>
+
                                 <td>{{ salida.get_destino_display }}</td>
+
                                 <td>
                                     {% if salida.ruta %}
                                         {{ salida.ruta }}
@@ -97,6 +213,7 @@
                                         -
                                     {% endif %}
                                 </td>
+
                                 <td class="text-start">
                                     {% if salida.nota %}
                                         {{ salida.nota }}
@@ -104,6 +221,8 @@
                                         -
                                     {% endif %}
                                 </td>
+
+                                <!-- INDICADOR DE CORRECCIÓN -->
                                 <td>
                                     {% if salida.fue_corregida %}
                                         <span class="badge bg-warning text-dark">Sí</span>
@@ -111,9 +230,94 @@
                                         <span class="badge bg-secondary">No</span>
                                     {% endif %}
                                 </td>
+
+                                <!-- ESTADO DE APLICACIÓN -->
                                 <td>
-                                    <a href="{% url 'detalle_salida' salida.id %}"
-                                       class="btn btn-sm btn-primary">Ver detalle</a>
+                                    {% if salida.estado_aplicacion == "pendiente" %}
+
+                                        {% if salida.es_pendiente_atrasada %}
+                                            <span class="badge estado-aplicacion estado-atrasada">
+                                                <i class="bi bi-exclamation-triangle me-1"></i>
+                                                Pendiente atrasada
+                                            </span>
+                                        {% else %}
+                                            <span class="badge estado-aplicacion estado-pendiente">
+                                                <i class="bi bi-clock me-1"></i>
+                                                Pendiente
+                                            </span>
+                                        {% endif %}
+
+                                    {% elif salida.estado_aplicacion == "aplicada" %}
+
+                                        <span class="badge estado-aplicacion estado-aplicada">
+                                            <i class="bi bi-check-circle me-1"></i>
+                                            Aplicada
+                                        </span>
+
+                                        {% if salida.fecha_aplicacion %}
+                                            <div class="datos-aplicacion mt-1">
+                                                {{ salida.fecha_aplicacion|date:"d/m/Y H:i" }}
+
+                                                {% if salida.usuario_aplicacion %}
+                                                    <div>{{ salida.usuario_aplicacion.username }}</div>
+                                                {% endif %}
+                                            </div>
+                                        {% endif %}
+
+                                    {% elif salida.estado_aplicacion == "no_aplica" %}
+
+                                        <span class="badge estado-aplicacion estado-no-aplica">
+                                            No aplica
+                                        </span>
+
+                                    {% else %}
+
+                                        <span class="badge estado-aplicacion estado-no-aplica">
+                                            Sin clasificar
+                                        </span>
+
+                                    {% endif %}
+                                </td>
+
+                                <!-- ACCIONES -->
+                                <td>
+                                    <div class="acciones-salida">
+
+                                        <a href="{% url 'detalle_salida' salida.id %}"
+                                           class="btn btn-sm btn-primary">
+                                            <i class="bi bi-eye me-1"></i>
+                                            Ver detalle
+                                        </a>
+
+                                        {% if salida.puede_confirmar %}
+                                            <form method="post"
+                                                  action="{% url 'confirmar_salida_minibodega' salida.id %}"
+                                                  class="form-confirmar-salida"
+                                                  data-salida-id="{{ salida.id }}"
+                                                  data-ruta="{{ salida.ruta }}"
+                                                  data-fecha="{{ salida.fecha_salida|date:'d/m/Y H:i' }}"
+                                                  data-atrasada="{% if salida.es_pendiente_atrasada %}1{% else %}0{% endif %}">
+
+                                                {% csrf_token %}
+
+                                                <button type="submit"
+                                                        class="btn btn-sm btn-success btn-confirmar-salida"
+                                                        disabled>
+                                                    <i class="bi bi-check-lg me-1"></i>
+                                                    Confirmar
+                                                </button>
+                                            </form>
+
+                                        {% elif salida.es_pendiente_atrasada and puede_confirmar %}
+
+                                            <span class="confirmacion-bloqueada"
+                                                  title="Únicamente un administrador puede confirmar esta salida">
+                                                <i class="bi bi-lock-fill me-1"></i>
+                                                Solo administrador
+                                            </span>
+
+                                        {% endif %}
+                                    </div>
                                 </td>
                             </tr>
                         {% endfor %}
@@ -122,7 +326,9 @@
             </div>
         </div>
     </div>
+    {% include "Partials/notificaciones.html" %}
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.datatables.net/2.2.2/js/dataTables.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="{% static 'js/ProductoTerminado/historial_salidas.js' %}"></script>
 {% endblock %}

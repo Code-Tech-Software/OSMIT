@@ -231,3 +231,644 @@ body.dark-mode #historialSalidasPT .buscador-producto.activo,
         width: 100%;
     }
 }
+
+
+/* =========================================
+   CONTADORES DE SALIDAS PENDIENTES
+========================================= */
+#historialSalidasPT .contador-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    height: 100%;
+    padding: 18px 20px;
+    background: var(--hs-fondo);
+    color: var(--hs-texto);
+    border: 1px solid var(--hs-borde);
+    border-left: 4px solid;
+    border-radius: 10px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.08);
+}
+#historialSalidasPT .contador-titulo {
+    font-size: .9rem;
+    font-weight: 600;
+    margin-bottom: 5px;
+}
+#historialSalidasPT .contador-valor {
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+#historialSalidasPT .contador-icono {
+    font-size: 2rem;
+    opacity: .85;
+}
+#historialSalidasPT .contador-pendientes {
+    border-left-color: #0d6efd;
+}
+#historialSalidasPT .contador-pendientes .contador-icono,
+#historialSalidasPT .contador-pendientes .contador-valor {
+    color: #0d6efd;
+}
+#historialSalidasPT .contador-hoy {
+    border-left-color: #e0a800;
+}
+#historialSalidasPT .contador-hoy .contador-icono,
+#historialSalidasPT .contador-hoy .contador-valor {
+    color: #b58100;
+}
+#historialSalidasPT .contador-atrasadas {
+    border-left-color: #dc3545;
+}
+#historialSalidasPT .contador-atrasadas .contador-icono,
+#historialSalidasPT .contador-atrasadas .contador-valor {
+    color: #dc3545;
+}
+
+/* =========================================
+   FILTRO DE SALIDAS PENDIENTES
+========================================= */
+#historialSalidasPT .filtro-pendientes {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+}
+#historialSalidasPT .filtro-pendientes .form-check-input {
+    flex-shrink: 0;
+    cursor: pointer;
+    margin-top: 0;
+}
+#historialSalidasPT .filtro-pendientes .form-check-label {
+    cursor: pointer;
+}
+#historialSalidasPT .aviso-filtro-pendientes {
+    padding: 10px 14px;
+    border: 1px solid #b6d4fe;
+    border-radius: 6px;
+    background: #cfe2ff;
+    color: #084298;
+    font-size: .9rem;
+}
+#historialSalidasPT .form-control:disabled {
+    opacity: .65;
+    cursor: not-allowed;
+}
+
+/* =========================================
+   ESTADOS DE APLICACIÓN
+========================================= */
+#historialSalidasPT .estado-aplicacion {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 7px 10px;
+    font-size: .78rem;
+    font-weight: 600;
+    border-radius: 6px;
+    white-space: nowrap;
+}
+#historialSalidasPT .estado-pendiente {
+    background: #fff3cd;
+    color: #856404;
+    border: 1px solid #ffe69c;
+}
+#historialSalidasPT .estado-atrasada {
+    background: #f8d7da;
+    color: #842029;
+    border: 1px solid #f1aeb5;
+}
+#historialSalidasPT .estado-aplicada {
+    background: #d1e7dd;
+    color: #0f5132;
+    border: 1px solid #a3cfbb;
+}
+#historialSalidasPT .estado-no-aplica {
+    background: #e9ecef;
+    color: #495057;
+    border: 1px solid #ced4da;
+}
+#historialSalidasPT .datos-aplicacion {
+    color: var(--hs-texto);
+    font-size: .75rem;
+    opacity: .75;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+/* =========================================
+   ACCIONES DE LAS SALIDAS
+========================================= */
+#historialSalidasPT .acciones-salida {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+#historialSalidasPT .form-confirmar-salida {
+    display: inline-flex;
+    margin: 0;
+}
+#historialSalidasPT .acciones-salida .btn {
+    white-space: nowrap;
+}
+#historialSalidasPT .btn-confirmar-salida {
+    font-weight: 500;
+    transition: background-color .2s ease;
+}
+#historialSalidasPT .btn-confirmar-salida:disabled {
+    cursor: not-allowed;
+    opacity: .65;
+}
+#historialSalidasPT .confirmacion-bloqueada {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .75rem;
+    color: var(--hs-texto);
+    opacity: .65;
+    white-space: nowrap;
+}
+
+/* =========================================
+   SWEETALERT - CONFIRMACIÓN DE SALIDAS
+========================================= */
+.swal-confirmar-salida {
+    border-radius: 14px;
+}
+.swal-confirmar-salida .swal2-title {
+    font-size: 1.5rem;
+}
+.swal-confirmar-salida .swal2-html-container {
+    font-size: .95rem;
+    line-height: 1.6;
+}
+.swal-confirmar-salida .gif-confirmar-salida {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 90%;
+    max-height: 220px;
+    object-fit: contain;
+    margin: 15px auto;
+    border-radius: 8px;
+}
+.swal-confirmar-salida .swal-datos-salida {
+    padding: 12px;
+    margin: 10px 0;
+    background: #f8f9fa;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+}
+.swal-confirmar-salida .swal-aviso-salida {
+    margin-top: 12px;
+    color: #856404;
+    font-weight: 600;
+}
+.swal-confirmar-salida .swal-aviso-atrasada {
+    margin-top: 12px;
+    color: #b02a37;
+    font-weight: 600;
+}
+
+/* =========================================
+   MODO OSCURO - NUEVOS ELEMENTOS
+========================================= */
+body.dark-mode #historialSalidasPT .contador-card,
+[data-bs-theme="dark"] #historialSalidasPT .contador-card {
+    box-shadow: 0 2px 8px rgba(0,0,0,.18);
+}
+body.dark-mode #historialSalidasPT .contador-pendientes .contador-valor,
+body.dark-mode #historialSalidasPT .contador-pendientes .contador-icono,
+[data-bs-theme="dark"] #historialSalidasPT .contador-pendientes .contador-valor,
+[data-bs-theme="dark"] #historialSalidasPT .contador-pendientes .contador-icono {
+    color: #80b6ff;
+}
+body.dark-mode #historialSalidasPT .contador-hoy .contador-valor,
+body.dark-mode #historialSalidasPT .contador-hoy .contador-icono,
+[data-bs-theme="dark"] #historialSalidasPT .contador-hoy .contador-valor,
+[data-bs-theme="dark"] #historialSalidasPT .contador-hoy .contador-icono {
+    color: #ffda6a;
+}
+body.dark-mode #historialSalidasPT .contador-atrasadas .contador-valor,
+body.dark-mode #historialSalidasPT .contador-atrasadas .contador-icono,
+[data-bs-theme="dark"] #historialSalidasPT .contador-atrasadas .contador-valor,
+[data-bs-theme="dark"] #historialSalidasPT .contador-atrasadas .contador-icono {
+    color: #ea868f;
+}
+body.dark-mode #historialSalidasPT .estado-pendiente,
+[data-bs-theme="dark"] #historialSalidasPT .estado-pendiente {
+    background: #493b15;
+    color: #ffda6a;
+    border-color: #806515;
+}
+body.dark-mode #historialSalidasPT .estado-atrasada,
+[data-bs-theme="dark"] #historialSalidasPT .estado-atrasada {
+    background: #49252b;
+    color: #f1aeb5;
+    border-color: #84353e;
+}
+body.dark-mode #historialSalidasPT .estado-aplicada,
+[data-bs-theme="dark"] #historialSalidasPT .estado-aplicada {
+    background: #193b2d;
+    color: #a3cfbb;
+    border-color: #356c53;
+}
+body.dark-mode #historialSalidasPT .estado-no-aplica,
+[data-bs-theme="dark"] #historialSalidasPT .estado-no-aplica {
+    background: #37414d;
+    color: #ced4da;
+    border-color: #596575;
+}
+body.dark-mode #historialSalidasPT .aviso-filtro-pendientes,
+[data-bs-theme="dark"] #historialSalidasPT .aviso-filtro-pendientes {
+    background: #172d49;
+    color: #9ec5fe;
+    border-color: #315987;
+}
+body.dark-mode .swal-confirmar-salida,
+[data-bs-theme="dark"] .swal-confirmar-salida {
+    background: #252a32;
+    color: #e9ecef;
+}
+body.dark-mode .swal-confirmar-salida .swal2-title,
+body.dark-mode .swal-confirmar-salida .swal2-html-container,
+[data-bs-theme="dark"] .swal-confirmar-salida .swal2-title,
+[data-bs-theme="dark"] .swal-confirmar-salida .swal2-html-container {
+    color: #e9ecef;
+}
+body.dark-mode .swal-confirmar-salida .swal-datos-salida,
+[data-bs-theme="dark"] .swal-confirmar-salida .swal-datos-salida {
+    background: #303844;
+    border-color: #49515b;
+}
+body.dark-mode .swal-confirmar-salida .swal-aviso-salida,
+[data-bs-theme="dark"] .swal-confirmar-salida .swal-aviso-salida {
+    color: #ffda6a;
+}
+body.dark-mode .swal-confirmar-salida .swal-aviso-atrasada,
+[data-bs-theme="dark"] .swal-confirmar-salida .swal-aviso-atrasada {
+    color: #f1aeb5;
+}
+
+/* =========================================
+   RESPONSIVE - NUEVOS ELEMENTOS
+========================================= */
+@media (max-width: 768px) {
+    #historialSalidasPT .contador-card {
+        padding: 14px 16px;
+    }
+    #historialSalidasPT .contador-valor {
+        font-size: 1.6rem;
+    }
+    #historialSalidasPT .contador-icono {
+        font-size: 1.6rem;
+    }
+    #historialSalidasPT .acciones-salida {
+        flex-direction: column;
+        gap: 5px;
+    }
+    #historialSalidasPT .acciones-salida .btn,
+    #historialSalidasPT .form-confirmar-salida {
+        width: 100%;
+    }
+    .swal-confirmar-salida .gif-confirmar-salida {
+        max-height: 170px;
+    }
+    .swal-confirmar-salida .swal2-title {
+        font-size: 1.25rem;
+    }
+}
+
+/* =========================================================
+   RESPONSIVE - TABLA DEL HISTORIAL DE SALIDAS
+   ========================================================= */
+@media (max-width: 1199.98px) {
+    #historialSalidasPT .tabla-card,
+    #historialSalidasPT .tabla-card .dt-container {
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    #historialSalidasPT .tabla-card {
+        padding: 12px;
+    }
+
+    #historialSalidasPT #salidasTable th,
+    #historialSalidasPT #salidasTable td {
+        padding: 8px 6px;
+        font-size: .85rem;
+    }
+
+    #historialSalidasPT .tabla-card .table-responsive {
+        max-width: 100%;
+        overflow-x: auto;
+    }
+
+    #historialSalidasPT .tabla-card .dt-layout-row {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+}
+
+
+/* =========================================================
+   CELULARES - HISTORIAL EN FORMATO DE TARJETAS
+   ========================================================= */
+@media (max-width: 768px) {
+
+    #historialSalidasPT .tabla-card {
+        padding: 10px;
+    }
+
+    #historialSalidasPT .tabla-card .table-responsive {
+        overflow-x: visible;
+    }
+
+    /* Transformar la tabla */
+    #historialSalidasPT #salidasTable {
+        display: block;
+        width: 100% !important;
+        min-width: 0 !important;
+        margin: 0 !important;
+        border: none;
+    }
+
+    #historialSalidasPT #salidasTable colgroup,
+    #historialSalidasPT #salidasTable thead {
+        display: none;
+    }
+
+    #historialSalidasPT #salidasTable tbody {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        width: 100%;
+    }
+
+    /* Cada fila se convierte en una tarjeta */
+    #historialSalidasPT #salidasTable tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        width: 100%;
+        padding: 12px;
+        border: 1px solid var(--hs-borde);
+        border-radius: 10px;
+        background: var(--hs-fondo);
+        box-shadow: 0 2px 5px rgba(0, 0, 0, .08);
+    }
+
+    /* Celdas generales */
+    #historialSalidasPT #salidasTable tbody td {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        width: auto !important;
+        min-width: 0;
+        padding: 7px 0;
+        border: none !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        color: var(--hs-texto);
+        font-size: .8rem;
+        text-align: right !important;
+        white-space: normal !important;
+        overflow-wrap: anywhere;
+    }
+
+    /* Etiquetas de cada campo */
+    #historialSalidasPT #salidasTable tbody td::before {
+        flex-shrink: 0;
+        font-size: .75rem;
+        font-weight: 600;
+        text-align: left;
+        opacity: .7;
+    }
+
+    #historialSalidasPT #salidasTable td:nth-child(1)::before {
+        content: "Salida #";
+    }
+
+    #historialSalidasPT #salidasTable td:nth-child(2)::before {
+        content: "Fecha";
+    }
+
+    #historialSalidasPT #salidasTable td:nth-child(3)::before {
+        content: "Usuario";
+    }
+
+    #historialSalidasPT #salidasTable td:nth-child(4)::before {
+        content: "Destino";
+    }
+
+    #historialSalidasPT #salidasTable td:nth-child(5)::before {
+        content: "Ruta";
+    }
+
+    #historialSalidasPT #salidasTable td:nth-child(6)::before {
+        content: "Nota";
+    }
+
+    #historialSalidasPT #salidasTable td:nth-child(7)::before {
+        content: "Corregida";
+    }
+
+    /* ID de la salida en la parte superior */
+    #historialSalidasPT #salidasTable td:nth-child(1) {
+        grid-column: 1;
+        grid-row: 1;
+        justify-content: flex-start;
+        gap: 3px;
+        font-size: .95rem;
+        font-weight: 700;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--hs-borde) !important;
+    }
+
+    #historialSalidasPT #salidasTable td:nth-child(1)::before {
+        font-size: .95rem;
+        opacity: 1;
+    }
+
+    /* Estado en la esquina superior derecha */
+    #historialSalidasPT #salidasTable td:nth-child(8) {
+        grid-column: 2;
+        grid-row: 1;
+        flex-direction: column;
+        align-items: flex-end;
+        justify-content: center;
+        gap: 3px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--hs-borde) !important;
+    }
+
+    #historialSalidasPT .estado-aplicacion {
+        max-width: 100%;
+        padding: 5px 7px;
+        font-size: .65rem;
+        line-height: 1.3;
+        white-space: normal;
+        text-align: center;
+    }
+
+    #historialSalidasPT .datos-aplicacion {
+        font-size: .65rem;
+        line-height: 1.3;
+        white-space: normal;
+        text-align: right;
+    }
+
+    /* Nota */
+    #historialSalidasPT #salidasTable td:nth-child(6) {
+        align-items: flex-start;
+    }
+
+    /* Indicador de corrección */
+    #historialSalidasPT #salidasTable td:nth-child(7) .badge {
+        padding: 5px 10px;
+        font-size: .7rem;
+    }
+
+    /* Acciones en la parte inferior */
+    #historialSalidasPT #salidasTable td:nth-child(9) {
+        display: block;
+        padding-top: 12px;
+        padding-bottom: 0;
+        margin-top: 5px;
+        border-top: 1px solid var(--hs-borde) !important;
+    }
+
+    #historialSalidasPT .acciones-salida {
+        display: flex;
+        flex-direction: row;
+        align-items: stretch;
+        flex-wrap: wrap;
+        gap: 8px;
+        width: 100%;
+    }
+
+    #historialSalidasPT .acciones-salida > .btn,
+    #historialSalidasPT .form-confirmar-salida {
+        flex: 1 1 120px;
+        width: auto;
+    }
+
+    #historialSalidasPT .acciones-salida .btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 38px;
+        padding: 7px 8px;
+        font-size: .75rem;
+    }
+
+    #historialSalidasPT .confirmacion-bloqueada {
+        width: 100%;
+        padding: 5px;
+        font-size: .7rem;
+        white-space: normal;
+        text-align: center;
+    }
+
+    /* Tabla sin registros */
+    #historialSalidasPT #salidasTable tbody td.dt-empty {
+        grid-column: 1 / -1;
+        grid-row: auto;
+        display: block;
+        padding: 15px 5px;
+        border: none !important;
+        text-align: center !important;
+        font-size: .85rem;
+        font-weight: 400;
+    }
+
+    #historialSalidasPT #salidasTable tbody td.dt-empty::before {
+        content: none;
+    }
+
+    /* Controles de DataTables */
+    #historialSalidasPT .tabla-card .dt-layout-row {
+        flex-wrap: wrap;
+        justify-content: center;
+        text-align: center;
+        gap: 8px;
+        margin: 8px 0 !important;
+    }
+
+    #historialSalidasPT .tabla-card .dt-layout-cell {
+        width: 100%;
+        min-width: 0;
+    }
+
+    #historialSalidasPT .tabla-card .dt-length {
+        width: 100%;
+        font-size: .8rem;
+    }
+
+    #historialSalidasPT .tabla-card .dt-length select {
+        padding: 4px 6px;
+        font-size: .8rem;
+    }
+
+    /* Buscador interno de DataTables */
+    #historialSalidasPT .tabla-card .dt-search {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        font-size: .8rem;
+    }
+
+    #historialSalidasPT .tabla-card .dt-search label {
+        flex-shrink: 0;
+        margin: 0;
+    }
+
+    #historialSalidasPT .tabla-card .dt-search input {
+        width: 100%;
+        min-width: 0;
+        height: 36px;
+        margin: 0 !important;
+        padding: 5px 8px;
+        font-size: .85rem;
+    }
+
+    /* Información y paginación */
+    #historialSalidasPT .tabla-card .dt-info {
+        font-size: .72rem;
+        white-space: normal;
+    }
+
+    #historialSalidasPT .tabla-card .dt-paging {
+        width: 100%;
+        max-width: 100%;
+    }
+
+    #historialSalidasPT .tabla-card .dt-paging nav {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 3px;
+    }
+
+    #historialSalidasPT .tabla-card .dt-paging-button {
+        min-width: 28px;
+        padding: 5px 7px !important;
+        margin: 1px !important;
+        font-size: .72rem;
+    }
+
+    /* Tarjetas en modo oscuro */
+    body.dark-mode #historialSalidasPT #salidasTable tbody tr,
+    [data-bs-theme="dark"] #historialSalidasPT #salidasTable tbody tr {
+        background: #2d3540;
+        border-color: var(--hs-borde);
+        box-shadow: 0 2px 5px rgba(0, 0, 0, .2);
+    }
+}

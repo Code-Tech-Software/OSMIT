@@ -190,3 +190,304 @@ body.dark-mode #historialEntradasPT .buscador-producto.activo,
     #historialEntradasPT .buscador-producto,
     #historialEntradasPT .buscador-input { transition: none; }
 }
+
+
+/* =========================================================
+   RESPONSIVE - TABLA DEL HISTORIAL DE ENTRADAS
+   ========================================================= */
+@media (max-width: 1199.98px) {
+    #historialEntradasPT .tabla-card,
+    #historialEntradasPT .tabla-card .dt-container {
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    #historialEntradasPT .tabla-card {
+        padding: 12px;
+    }
+
+    #historialEntradasPT #entradasTable th,
+    #historialEntradasPT #entradasTable td {
+        padding: 8px 6px;
+        font-size: .85rem;
+    }
+
+    #historialEntradasPT .tabla-card .table-responsive {
+        max-width: 100%;
+        overflow-x: auto;
+    }
+
+    #historialEntradasPT .tabla-card .dt-layout-row {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+}
+
+
+/* =========================================================
+   CELULARES - HISTORIAL EN FORMATO DE TARJETAS
+   ========================================================= */
+@media (max-width: 768px) {
+
+    #historialEntradasPT .tabla-card {
+        padding: 10px;
+    }
+
+    #historialEntradasPT .tabla-card .table-responsive {
+        overflow: visible;
+    }
+
+    /* Transformar la tabla */
+    #historialEntradasPT #entradasTable {
+        display: block;
+        width: 100% !important;
+        min-width: 0 !important;
+        margin: 0 !important;
+        border: none;
+    }
+
+    #historialEntradasPT #entradasTable colgroup,
+    #historialEntradasPT #entradasTable thead {
+        display: none;
+    }
+
+    #historialEntradasPT #entradasTable tbody {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        width: 100%;
+    }
+
+    /* Cada entrada se convierte en una tarjeta */
+    #historialEntradasPT #entradasTable tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        width: 100%;
+        padding: 12px;
+        border: 1px solid var(--he-borde);
+        border-radius: 10px;
+        background: var(--he-fondo);
+        box-shadow: 0 2px 5px rgba(0, 0, 0, .08);
+    }
+
+    /* Celdas generales */
+    #historialEntradasPT #entradasTable tbody td {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        width: auto !important;
+        min-width: 0;
+        padding: 7px 0;
+        border: none !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        color: var(--he-texto);
+        font-size: .8rem;
+        text-align: right !important;
+        white-space: normal !important;
+        overflow-wrap: anywhere;
+    }
+
+    /* Etiquetas de cada campo */
+    #historialEntradasPT #entradasTable tbody td::before {
+        flex-shrink: 0;
+        font-size: .75rem;
+        font-weight: 600;
+        text-align: left;
+        opacity: .7;
+    }
+
+    #historialEntradasPT #entradasTable td:nth-child(1)::before {
+        content: "Entrada #";
+    }
+
+    #historialEntradasPT #entradasTable td:nth-child(2)::before {
+        content: "Fecha";
+    }
+
+    #historialEntradasPT #entradasTable td:nth-child(3)::before {
+        content: "Usuario";
+    }
+
+    #historialEntradasPT #entradasTable td:nth-child(4)::before {
+        content: "Nota";
+    }
+
+    /* ID de la entrada */
+    #historialEntradasPT #entradasTable td:nth-child(1) {
+        grid-column: 1;
+        grid-row: 1;
+        justify-content: flex-start;
+        gap: 3px;
+        font-size: .95rem;
+        font-weight: 700;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--he-borde) !important;
+    }
+
+    #historialEntradasPT #entradasTable td:nth-child(1)::before {
+        font-size: .95rem;
+        opacity: 1;
+    }
+
+    /* Estado de corrección */
+    #historialEntradasPT #entradasTable td:nth-child(5) {
+        grid-column: 2;
+        grid-row: 1;
+        justify-content: flex-end;
+        align-items: center;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--he-borde) !important;
+    }
+
+    #historialEntradasPT #entradasTable td:nth-child(5) .badge {
+        padding: 6px 8px;
+        font-size: .68rem;
+        white-space: normal;
+        line-height: 1.3;
+    }
+
+    /* Mostrar texto descriptivo en el indicador */
+    #historialEntradasPT #entradasTable td:nth-child(5) .badge {
+        font-size: 0;
+    }
+
+    #historialEntradasPT #entradasTable td:nth-child(5)
+    .badge.bg-warning::after {
+        content: "Corregida";
+        font-size: .68rem;
+    }
+
+    #historialEntradasPT #entradasTable td:nth-child(5)
+    .badge.bg-secondary::after {
+        content: "No corregida";
+        font-size: .68rem;
+    }
+
+    /* Nota */
+    #historialEntradasPT #entradasTable td:nth-child(4) {
+        align-items: flex-start;
+        line-height: 1.5;
+    }
+
+    /* Botón ver detalle */
+    #historialEntradasPT #entradasTable td:nth-child(6) {
+        display: block;
+        padding-top: 12px;
+        padding-bottom: 0;
+        margin-top: 5px;
+        border-top: 1px solid var(--he-borde) !important;
+    }
+
+    #historialEntradasPT #entradasTable td:nth-child(6) .btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 38px;
+        padding: 7px 8px;
+        font-size: .8rem;
+        border-radius: 6px;
+    }
+
+    /* Tabla sin registros */
+    #historialEntradasPT #entradasTable tbody td.dt-empty {
+        grid-column: 1 / -1;
+        grid-row: auto;
+        display: block;
+        padding: 15px 5px;
+        border: none !important;
+        text-align: center !important;
+        font-size: .85rem;
+        font-weight: 400;
+    }
+
+    #historialEntradasPT #entradasTable tbody td.dt-empty::before {
+        content: none;
+    }
+
+    /* Controles de DataTables */
+    #historialEntradasPT .tabla-card .dt-layout-row {
+        flex-wrap: wrap;
+        justify-content: center;
+        text-align: center;
+        gap: 8px;
+        margin: 8px 0 !important;
+    }
+
+    #historialEntradasPT .tabla-card .dt-layout-cell {
+        width: 100%;
+        min-width: 0;
+    }
+
+    /* Selector de cantidad de entradas */
+    #historialEntradasPT .tabla-card .dt-length {
+        width: 100%;
+        font-size: .8rem;
+    }
+
+    #historialEntradasPT .tabla-card .dt-length select {
+        padding: 4px 6px;
+        font-size: .8rem;
+    }
+
+    /* Buscador interno de DataTables */
+    #historialEntradasPT .tabla-card .dt-search {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        font-size: .8rem;
+    }
+
+    #historialEntradasPT .tabla-card .dt-search label {
+        flex-shrink: 0;
+        margin: 0;
+    }
+
+    #historialEntradasPT .tabla-card .dt-search input {
+        width: 100%;
+        min-width: 0;
+        height: 36px;
+        margin: 0 !important;
+        padding: 5px 8px;
+        font-size: .85rem;
+    }
+
+    /* Información de registros */
+    #historialEntradasPT .tabla-card .dt-info {
+        font-size: .72rem;
+        white-space: normal;
+    }
+
+    /* Paginación */
+    #historialEntradasPT .tabla-card .dt-paging {
+        width: 100%;
+        max-width: 100%;
+    }
+
+    #historialEntradasPT .tabla-card .dt-paging nav {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 3px;
+    }
+
+    #historialEntradasPT .tabla-card .dt-paging-button {
+        min-width: 28px;
+        padding: 5px 7px !important;
+        margin: 1px !important;
+        font-size: .72rem;
+    }
+
+    /* Tarjetas en modo oscuro */
+    body.dark-mode #historialEntradasPT #entradasTable tbody tr,
+    [data-bs-theme="dark"] #historialEntradasPT #entradasTable tbody tr {
+        background: #2d3540;
+        border-color: var(--he-borde);
+        box-shadow: 0 2px 5px rgba(0, 0, 0, .2);
+    }
+}
