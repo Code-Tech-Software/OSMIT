@@ -58,11 +58,12 @@ class ClienteForm(forms.ModelForm):
         fields = [
             'nombre', 'nombre_negocio', 'giro', 'tipo_exhibidor', 'direccion',
             'localidad', 'colonia', 'telefono', 'limite_credito',
-            'saldo_adeudo', 'porcentaje_descuento', 'imagen',
+            'credito_por_transferencia', 'saldo_adeudo',
+            'porcentaje_descuento', 'imagen',
             'observaciones', 'ruta', 'estado'
         ]
         widgets = {
-            'nombre': forms.TextInput(attrs={'class': 'form-control','placeholder': 'Nombre de la cliente'}),
+            'nombre': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Nombre de la cliente'}),
             'nombre_negocio': forms.TextInput(attrs={'class': 'form-control'}),
             'giro': forms.TextInput(attrs={'class': 'form-control'}),
             'tipo_exhibidor': forms.TextInput(attrs={'class': 'form-control'}),
@@ -70,14 +71,22 @@ class ClienteForm(forms.ModelForm):
             'localidad': forms.TextInput(attrs={'class': 'form-control'}),
             'colonia': forms.TextInput(attrs={'class': 'form-control'}),
             'telefono': forms.TextInput(attrs={'class': 'form-control'}),
-            'limite_credito': forms.NumberInput(attrs={ 'class': 'form-control','step': '0.1','min': '0','placeholder': '0.00'}),
-            'saldo_adeudo': forms.NumberInput(attrs={'class': 'form-control','step': '0.1','min': '0','placeholder': '0.00'}),
-            'porcentaje_descuento': forms.NumberInput(attrs={'class': 'form-control','step': '1','min': '0','max': '100','placeholder': '0'}),
+            'limite_credito': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.1', 'min': '0', 'placeholder': '0.00'}),
+            'credito_por_transferencia': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'saldo_adeudo': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.1', 'min': '0', 'placeholder': '0.00'}),
+            'porcentaje_descuento': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': '0', 'max': '100', 'placeholder': '0.00'}),
             'imagen': forms.ClearableFileInput(attrs={'class': 'form-control'}),
             'observaciones': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
             'ruta': forms.Select(attrs={'class': 'form-control'}),
             'estado': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }
+        labels = {
+            'credito_por_transferencia': 'Crédito por transferencia',
+        }
+        help_texts = {
+            'credito_por_transferencia': 'Las ventas a crédito se pagan directamente a OSMIT, sin generar adeudos ni abonos para el repartidor.',
+        }
+
     def __init__(self, *args, **kwargs):
         super(ClienteForm, self).__init__(*args, **kwargs)
         self.fields['ruta'].queryset = Ruta.objects.filter(estado=True)

@@ -86,3 +86,70 @@ body.dark-mode #dashboard-producto-terminado .text-muted,
         padding: .75rem;
     }
 }
+
+/* =========================================================
+   VALOR TOTAL DEL INVENTARIO
+   ========================================================= */
+#dashboard-producto-terminado .icono-valor-inventario {
+    width: 65px;
+    height: 65px;
+    min-width: 65px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(25, 135, 84, .12);
+    color: #198754;
+}
+
+#dashboard-producto-terminado .valor-inventario {
+    color: #198754;
+    font-size: 2rem;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+#dashboard-producto-terminado .indicador-inventario .indicador-linea {
+    background-color: #198754;
+}
+
+/* =========================================================
+   MODO OSCURO
+   ========================================================= */
+body.dark-mode #dashboard-producto-terminado .valor-inventario,
+[data-bs-theme="dark"] #dashboard-producto-terminado .valor-inventario {
+    color: #75b798;
+}
+
+body.dark-mode #dashboard-producto-terminado .icono-valor-inventario,
+[data-bs-theme="dark"] #dashboard-producto-terminado .icono-valor-inventario {
+    background-color: rgba(117, 183, 152, .12);
+    color: #75b798;
+}
+
+/* =========================================================
+   CELULARES
+   ========================================================= */
+@media (max-width: 576px) {
+    #dashboard-producto-terminado .indicador-inventario .card-body {
+        padding: 1rem !important;
+    }
+
+    #dashboard-producto-terminado .icono-valor-inventario {
+        width: 48px;
+        height: 48px;
+        min-width: 48px;
+    }
+
+    #dashboard-producto-terminado .valor-inventario {
+        font-size: 1.5rem;
+    }
+
+    #dashboard-producto-terminado .indicador-inventario h6 {
+        font-size: .85rem;
+    }
+
+    #dashboard-producto-terminado .indicador-inventario small {
+        font-size: .75rem;
+    }
+}

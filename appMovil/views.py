@@ -1384,13 +1384,18 @@ def sync_ventas(request):
     Sincroniza las ventas y sus detalles enviados desde la aplicación Android.
 
     Registra las ventas evitando duplicados mediante UUID, valida los usuarios
-    y clientes asociados, y determina el estado de pago según el tipo de venta.
-    Actualiza el saldo de los clientes cuando se registran ventas a crédito
-    y conserva las fechas originales de las operaciones.
+    y clientes asociados, y determina el estado de pago según el tipo y
+    modalidad de venta.
+
+    Las ventas a crédito por transferencia se registran como pagadas,
+    sin saldo pendiente y sin incrementar el adeudo del cliente.
+    Las ventas a crédito normales conservan su comportamiento habitual.
 
     Posteriormente, registra los detalles asociados a cada venta, evitando
     duplicados. Todas las operaciones se realizan dentro de una transacción
     atómica para mantener la integridad de los registros.
+
+    No realiza movimientos de inventario.
 
     Args:
         request (Request): Solicitud POST con las listas de ventas y detalles.
@@ -1407,7 +1412,8 @@ def sync_ventas(request):
                     "cliente_id": 10,
                     "total": 150.00,
                     "tipo_venta": "CREDITO",
-                    "fecha": "2026-05-19T10:02:10"
+                    "fecha": "2026-05-19T10:02:10",
+                    "credito_por_transferencia": true
                 }
             ],
             "detalles": [
@@ -1416,7 +1422,7 @@ def sync_ventas(request):
                     "venta_uuid": "11111111-1111-1111-1111-111111111111",
                     "producto_variacion_id": 5,
                     "cantidad": 2,
-                    "precio_unitario": 50.00,
+                    "precio_unitario": 75.00,
                     "nombre_producto": "Coca 600ml"
                 }
             ]
@@ -1441,11 +1447,20 @@ def sync_ventas(request):
             total = Decimal(str(v.get('total', 0)))
             tipo = v.get('tipo_venta', 'CONTADO')
 
+            credito_por_transferencia = (
+                tipo == "CREDITO" and
+                v.get('credito_por_transferencia', False) is True
+            )
+
             if total <= 0:
                 continue
 
-            estado = "PAGADO" if tipo == "CONTADO" else "PENDIENTE"
-            saldo = 0 if tipo == "CONTADO" else total
+            if tipo == "CONTADO" or credito_por_transferencia:
+                estado = "PAGADO"
+                saldo = Decimal("0.00")
+            else:
+                estado = "PENDIENTE"
+                saldo = total
 
             fecha_str = v.get('fecha')
             if fecha_str:
@@ -1461,10 +1476,11 @@ def sync_ventas(request):
             venta = Venta.objects.create(
                 uuid=v.get('uuid'), cliente=cliente, usuario=usuario,
                 total=total, tipo_venta=tipo, estado_pago=estado,
-                saldo_pendiente=saldo, fecha=fecha
+                saldo_pendiente=saldo, fecha=fecha,
+                credito_por_transferencia=credito_por_transferencia
             )
 
-            if tipo == "CREDITO" and cliente:
+            if tipo == "CREDITO" and cliente and not credito_por_transferencia:
                 cliente.saldo_adeudo += Decimal(str(total))
                 cliente.save()
 
@@ -1494,7 +1510,6 @@ def sync_ventas(request):
 
 
 
-
 @api_view(['POST'])
 @permission_classes([DispositivoActivoPermission])
 def sync_abonos(request):
@@ -1504,6 +1519,9 @@ def sync_abonos(request):
     Evita duplicados mediante UUID y verifica la existencia de la venta
     y el usuario asociados. Valida el monto y conserva la fecha original
     del abono, utilizando la fecha actual cuando no está disponible.
+
+    No permite registrar abonos en ventas a crédito por transferencia,
+    debido a que estas no generan saldo pendiente ni adeudo del cliente.
 
     Actualiza el saldo pendiente y estado de pago de cada venta, además
     del saldo adeudado por el cliente correspondiente. Todas las operaciones
@@ -1516,7 +1534,8 @@ def sync_abonos(request):
         Response: Confirmación de la sincronización realizada.
 
     Raises:
-        Exception: Si alguno de los abonos contiene un monto no válido.
+        Exception: Si alguno de los abonos contiene un monto no válido
+            o corresponde a una venta a crédito por transferencia.
 
     Ejemplo de solicitud:
         {
@@ -1538,17 +1557,22 @@ def sync_abonos(request):
 
         for a in abonos:
 
-            # 🔒 evitar duplicados
+            # Evitar duplicados
             if Abono.objects.filter(uuid=a.get('uuid')).exists():
                 continue
 
-            # 🔒 venta segura
+            # Verificar venta
             venta = Venta.objects.filter(uuid=a.get('venta_uuid')).first()
             if not venta:
                 continue
-                #raise Exception(f"Venta no encontrada para abono {a.get('uuid')}")
 
-            # 🔒 usuario seguro
+            # Impedir abonos en ventas a crédito por transferencia
+            if venta.credito_por_transferencia:
+                raise Exception(
+                    f"No se permiten abonos en ventas por transferencia: {venta.uuid}"
+                )
+
+            # Verificar usuario
             usuario = Usuario.objects.filter(id=a.get('usuario_id')).first()
             if not usuario:
                 continue
@@ -1558,23 +1582,25 @@ def sync_abonos(request):
             if monto <= 0:
                 raise Exception(f"Monto inválido en abono {a.get('uuid')}")
 
-            # 🔥 fecha desde Android
+            # Fecha desde Android
             fecha_str = a.get('fecha')
 
             if fecha_str:
                 try:
                     fecha = datetime.fromisoformat(fecha_str)
 
-                 # 🔥 convertir a timezone si viene sin zona
                     if timezone.is_naive(fecha):
-                        fecha = timezone.make_aware(fecha, timezone.get_current_timezone())
+                        fecha = timezone.make_aware(
+                            fecha,
+                            timezone.get_current_timezone()
+                        )
 
                 except:
                     fecha = timezone.now()
             else:
                 fecha = timezone.now()
 
-            # 🔥 crear abono
+            # Crear abono
             Abono.objects.create(
                 uuid=a.get('uuid'),
                 venta=venta,
@@ -1585,7 +1611,7 @@ def sync_abonos(request):
             )
 
             # =========================
-            # 🔥 ACTUALIZAR VENTA
+            # ACTUALIZAR VENTA
             # =========================
             venta.saldo_pendiente -= monto
 
@@ -1602,7 +1628,7 @@ def sync_abonos(request):
             venta.save()
 
             # =========================
-            # 🔥 ACTUALIZAR CLIENTE
+            # ACTUALIZAR CLIENTE
             # =========================
             if venta.cliente:
                 cliente = venta.cliente
@@ -1617,7 +1643,6 @@ def sync_abonos(request):
     return Response({
         "message": "Abonos sincronizados correctamente"
     })
-
 
 @api_view(['POST'])
 @permission_classes([DispositivoActivoPermission])
@@ -1821,25 +1846,26 @@ def sync_devoluciones(request):
 @permission_classes([DispositivoActivoPermission])
 def sync_cancelaciones(request):
     """
-    Sincroniza las cancelaciones de ventas registradas desde la aplicacion android
+    Sincroniza las cancelaciones de ventas registradas desde la aplicación Android.
 
-    Procesa las cancelaciones y su detalles , evitando registros duplicados
-    meidante uuid. Verifica la existencia de los usuarios, minibodegas y
+    Procesa las cancelaciones y sus detalles, evitando registros duplicados
+    mediante UUID. Verifica la existencia de los usuarios, minibodegas y
     productos asociados, y conserva las fechas originales de las operaciones.
 
-    Registra cada cancelacion con su venta de referencia, motivo e importe 
+    Registra cada cancelación con su venta de referencia, motivo e importe
     total, junto con los productos y cantidades correspondientes.
-    Todas las operaciones se ejecutan dentro de una transaccion atomica
+
+    No modifica el inventario, el adeudo del cliente ni los abonos.
+    Todas las operaciones se ejecutan dentro de una transacción atómica
     para mantener la integridad de los registros.
 
     Args:
         request (Request): Solicitud POST con un cuerpo JSON que contiene
-            las listas de cancelaciones a detalle
+            las listas de cancelaciones y detalles.
 
     Returns:
-        Response:Confirmacion de la sincronizacion completa correctamente.
-    
-    
+        Response: Confirmación de la sincronización realizada.
+
     Raises:
         CancelacionVenta.DoesNotExist: Si no existe la cancelación
             referenciada por alguno de los detalles.
@@ -2945,13 +2971,21 @@ class ResumenOperacionesView(TemplateView):
         # =========================================================
         cero = Decimal('0.00')
 
-        total_contado = ventas.filter(tipo_venta='CONTADO').aggregate(
-            total=Sum('total')
-        )['total'] or cero
+        total_contado = ventas.filter(
+            tipo_venta='CONTADO'
+        ).aggregate(total=Sum('total'))['total'] or cero
 
-        total_credito = ventas.filter(tipo_venta='CREDITO').aggregate(
-            total=Sum('total')
-        )['total'] or cero
+        total_credito_normal = ventas.filter(
+            tipo_venta='CREDITO',
+            credito_por_transferencia=False
+        ).aggregate(total=Sum('total'))['total'] or cero
+
+        total_credito_transferencia = ventas.filter(
+            tipo_venta='CREDITO',
+            credito_por_transferencia=True
+        ).aggregate(total=Sum('total'))['total'] or cero
+
+        total_credito = total_credito_normal + total_credito_transferencia
 
         total_ventas = total_contado + total_credito
 
@@ -3045,6 +3079,8 @@ class ResumenOperacionesView(TemplateView):
             total_ventas=total_ventas,
             total_contado=total_contado,
             total_credito=total_credito,
+            total_credito_normal=total_credito_normal,
+            total_credito_transferencia=total_credito_transferencia,
             total_abonos=total_abonos,
             total_recibido=total_recibido,
 

@@ -57,6 +57,7 @@ class Cliente(models.Model):
     observaciones = models.TextField(null=True, blank=True)
     ruta = models.ForeignKey(Ruta, on_delete=models.SET_NULL, null=True, blank=True)
     estado = models.BooleanField(default=True)
+    credito_por_transferencia = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):

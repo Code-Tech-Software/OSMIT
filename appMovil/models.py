@@ -54,6 +54,7 @@ class Venta(models.Model):
     estado_pago = models.CharField(max_length=10, choices=ESTADO_PAGO_CHOICES, default='PAGADO')
     saldo_pendiente = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
     fecha_vencimiento = models.DateField(null=True, blank=True)  # Cuándo debe pagar esta nota
+    credito_por_transferencia = models.BooleanField(default=False)
 
 
     sincronizado = models.BooleanField(default=False)

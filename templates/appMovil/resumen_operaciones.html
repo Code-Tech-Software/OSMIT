@@ -64,10 +64,19 @@
           <div class="col-12 col-md-6 col-xl-4">
             <div class="resumen-metrica metrica-amarilla">
               <div class="d-flex justify-content-between align-items-center">
-                <span>Ventas a crédito</span><i class="bi bi-credit-card"></i>
+                <span>Ventas a crédito</span>
+                <i class="bi bi-credit-card"></i>
               </div>
               <div class="resumen-valor">${{ total_credito|floatformat:2 }}</div>
-              <small>No se suman directamente al efectivo</small>
+              <hr class="my-2">
+              <div class="d-flex justify-content-between align-items-center">
+                <small>Crédito normal</small>
+                <small class="fw-bold">${{ total_credito_normal|floatformat:2 }}</small>
+              </div>
+              <div class="d-flex justify-content-between align-items-center mt-1">
+                <small>Crédito por transferencia</small>
+                <small class="fw-bold">${{ total_credito_transferencia|floatformat:2 }}</small>
+              </div>
             </div>
           </div>
           <div class="col-12 col-md-6 col-xl-4">
@@ -146,11 +155,19 @@
                   <td>
                     {% if venta.tipo_venta == "CONTADO" %}
                       <span class="badge text-bg-success">Contado</span>
+                    {% elif venta.credito_por_transferencia %}
+                      <span class="badge text-bg-primary">Crédito por transferencia</span>
                     {% else %}
                       <span class="badge text-bg-warning">Crédito</span>
                     {% endif %}
                   </td>
-                  <td>{{ venta.estado_pago|default:'-' }}</td>
+                  <td>
+                    {% if venta.tipo_venta == "CREDITO" and venta.credito_por_transferencia %}
+                      <span class="text-muted">Pago directo a OSMIT</span>
+                    {% else %}
+                      {{ venta.estado_pago|default:'-' }}
+                    {% endif %}
+                  </td>
                   <td class="text-end" data-order="{{ venta.total }}">${{ venta.total|floatformat:2 }}</td>
                   <td>
                     <a class="btn btn-sm btn-outline-primary"

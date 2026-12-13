@@ -454,8 +454,8 @@ def registrar_entrada(request):
     presentaciones = PresentacionProductoTerminado.objects.filter(
         estado=True,
         nombre__in=[
-            "Minis", "Chico", "Mediano", "Grande", "250g", "500g",
-            "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
+            "Minis", "Chico", "Mediano", "Grande", "125g", "250g",
+            "500g", "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
         ]
     )
     # Yeos 200 Yeos gnd Kiosko
@@ -815,9 +815,9 @@ def registrar_salida(request):
     presentaciones_qs = PresentacionProductoTerminado.objects.filter(
         estado=True,
         nombre__in=[
-            "Minis", "Chico", "Mediano", "Grande", "250g", "500g",
-            "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
-        ]
+                    "Minis", "Chico", "Mediano", "Grande", "125g", "250g",
+                    "500g", "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
+                ]
     )
     orden_deseado = [
         "Chico", "Mediano", "Grande", "250g", "500g", "1kg",

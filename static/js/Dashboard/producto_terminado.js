@@ -31,6 +31,15 @@ document.addEventListener('DOMContentLoaded', function () {
             dashboard.querySelector('#productos_bajo_min').textContent = data.productos_bajo_min;
             dashboard.querySelector('#productos_sin_stock').textContent = data.productos_sin_stock;
             dashboard.querySelector('#pedidos_pendientes').textContent = data.pedidos_pendientes;
+
+            dashboard.querySelector('#valor_total_stock').textContent =
+                new Intl.NumberFormat('es-MX', {
+                    style: 'currency',
+                    currency: 'MXN',
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2
+                }).format(data.valor_total_stock);
+
         } catch (error) {
             console.error('Error cargando indicadores de Producto Terminado:', error);
         }
