@@ -56,6 +56,7 @@ from ProductoTerminado.models import (
 # =========================================================
 from ProductoGranel.views import get_pusher_client
 from Usuario.decorators import requiere_roles, solo_administrador
+from appMovil.services.github_updates import GitHubUpdateError, descargar_apk, obtener_ultima_actualizacion
 
 
 # =========================================================
@@ -93,7 +94,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponse
+from django.http import HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.template.loader import get_template
 from xhtml2pdf import pisa
@@ -4537,6 +4538,115 @@ def dashboard_repartidor_api(request):
         }
     })
 
+
+
+###Consulta de actualizaciones de app
+
+@api_view(['GET'])
+@permission_classes([DispositivoActivoPermission])
+def consultar_actualizaciones(request):
+    """
+    Consulta la ultima actualizacion disponible de la aplicacion andorid
+    segun el canal de actualizaciones configurada.
+    Compara el versionCode instalado en el dispositivo con el VersionCode
+    de la publicacion disponible de GitHub.
+    """
+    try:
+        version_actual=int (request.query_params.get('versionCode',""))
+
+        if version_actual<=0:
+            raise ValueError
+
+    except (ValueError,TypeError):
+        return Response(
+            {
+                "success":False,
+                "message":"VersionCode invalido"
+            },
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    try:
+        actualizacion=obtener_ultima_actualizacion()
+    except GitHubUpdateError as e:
+        return Response(
+            {
+                "success":False,
+                "message":str(e)
+                
+            },
+            status=status.HTTP_502_BAD_GATEWAY
+        )
+
+    if not actualizacion:
+        return Response({
+            "success": True,
+            "actualizacion_disponible": False,
+            "message": "No hay actualizaciones publicadas."
+        })
+
+    if actualizacion["version_code"] <=version_actual:
+        return Response({
+            "success": True,
+            "actualizacion_disponible": False,
+            "message": "La aplicación está actualizada."
+        })
+
+    return Response({
+        "success": True,
+        "actualizacion_disponible": True,
+        "message": "Hay una actualización disponible.",
+        "actualizacion": actualizacion
+    })
+
+@api_view(['GET'])
+@permission_classes([DispositivoActivoPermission])
+def descargar_actualizacion(request):
+    """
+    Descarga el APK autorizado desde el repositorio privado de GitHub
+    Transmite el archivo mediante streaming para evitar cargarlo 
+    completamnete en la memoria del servidor. 
+    """
+    try:
+        asset_id=int(request.query_params.get('asset_id',""))
+                     
+        if asset_id<=0:
+            raise ValueError
+    except (ValueError,TypeError):
+            return Response(
+                {
+                    "success":False,
+                    "message":"El identificador del APK no es valido"
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+    try:
+        archivo=descargar_apk(asset_id)
+    except GitHubUpdateError as e:
+        return Response(
+            {
+                "success":False,
+                "message":str(e)
+            },
+            status=status.HTTP_502_BAD_GATEWAY
+        )
+
+    def generar_contenido():
+        try:
+            for bloque in archivo.iter_content(chunk_size=1024*64):
+                if bloque:
+                    yield bloque
+        finally:
+            archivo.close()
+
+    response=StreamingHttpResponse(generar_contenido(),content_type="application/vnd.android.package-archive")
+    response["Content-Disposition"]=('attachment; filename="osmit-update.apk"')
+
+    if archivo.headers.get("Content-Length"):
+        response["Content-Length"]=archivo.headers.get("Content-Length")
+    response["Cache-Control"]="no-store"
+
+    return response
 
 ##Administrar minibodegas cambios de productos y eso
 

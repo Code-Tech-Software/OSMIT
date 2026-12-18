@@ -1,126 +1,154 @@
 {% extends "Base/Sidebar.html" %}
 {% load static %}
 {% block content %}
-<link rel="stylesheet" href="{% static 'css/base/coloresCustom.css' %}">
-<link rel="stylesheet" href="https://cdn.datatables.net/2.2.2/css/dataTables.dataTables.min.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/notyf@3.10.0/notyf.min.css">
-<link rel="stylesheet" href="{% static 'css/ProductoGranel/listar_productos.css' %}">
-
-<div class="section-title">
-    <span class="fw-bold">Gestión de Productos</span>
-    <span class="mx-2">|</span>
-    <span class="text-secondary">Productos a Granel</span>
-</div>
-
-<div class="text-end mb-4">
-    <a href="{% url 'agregar_producto_granel' %}" class="btn btn-custom-success btn-add">
-        <i class="bi bi-plus-circle"></i> Agregar Producto
-    </a>
-</div>
-
-<div class="custom-card">
-    <div class="table-responsive">
-        <table id="productosTable" class="table table-striped table-bordered align-middle">
-            <thead>
-                <tr>
-                    <th>Producto</th>
-                    <th>Inventario (Lote | Stock | Caducidad | Costo)</th>
-                    <th class="text-center">Estado</th>
-                    <th class="text-center">Acciones</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for producto in productos %}
-                <tr>
-                    <td class="producto-info">
-                        <div class="fw-bold producto-nombre" title="{{ producto.nombre }}">
-                            {{ producto.nombre }}
-                        </div>
-                        <div class="small text-secondary mt-1">
-                            <i class="bi bi-tags me-1"></i>{{ producto.categoria_producto }}
-                        </div>
-                        <div class="small text-secondary mt-1">
-                            <i class="bi bi-truck me-1"></i>{{ producto.proveedor }}
-                        </div>
-                    </td>
-                    <td class="sub-table-container">
-                        <table class="table table-sm table-borderless sub-table mb-0 w-100">
-                            <tbody>
-                                {% for lote in producto.lotes_disponibles %}
-                                <tr class="{% if not forloop.last %}border-bottom{% endif %}">
-                                    <td class="lote-numero">
-                                        <i class="bi bi-box-seam text-secondary me-1"></i>
-                                        <span class="fw-semibold">Lote {{ lote.numero_lote|stringformat:"02d" }}</span>
-                                    </td>
-                                    <td class="lote-stock">
-                                        <span class="badge bg-secondary">
-                                            {{ lote.cantidad|floatformat:2 }} {{ producto.unidad_medida }}
+    <link rel="stylesheet" href="{% static 'css/base/coloresCustom.css' %}">
+    <link rel="stylesheet"
+          href="https://cdn.datatables.net/2.2.2/css/dataTables.dataTables.min.css">
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/notyf@3.10.0/notyf.min.css">
+    <link rel="stylesheet"
+          href="{% static 'css/ProductoGranel/listar_productos.css' %}">
+    <div id="listarProductosGranel">
+        <!-- Encabezado -->
+        <div class="section-title">
+            <span class="fw-bold">Gestión de Productos</span>
+            <span class="mx-2 separador-titulo">|</span>
+            <span class="text-secondary subtitulo-productos">Productos a Granel</span>
+        </div>
+        <!-- Agregar producto -->
+        <div class="text-end mb-4 agregar-producto-container">
+            <a href="{% url 'agregar_producto_granel' %}"
+               class="btn btn-custom-success btn-add">
+                <i class="bi bi-plus-circle"></i> Agregar Producto
+            </a>
+        </div>
+        <div class="custom-card">
+            <div class="table-responsive">
+                <table id="productosTable"
+                       class="table table-striped table-bordered align-middle">
+                    <thead>
+                        <tr>
+                            <th>Producto</th>
+                            <th>Inventario (Lote | Stock | Caducidad | Costo)</th>
+                            <th class="text-center">Estado</th>
+                            <th class="text-center">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for producto in productos %}
+                            <tr class="producto-fila">
+                                <!-- Información del producto -->
+                                <td class="producto-info">
+                                    <div class="fw-bold producto-nombre" title="{{ producto.nombre }}">{{ producto.nombre }}</div>
+                                    <div class="small text-secondary mt-1 producto-categoria">
+                                        <i class="bi bi-tags me-1"></i>
+                                        {{ producto.categoria_producto }}
+                                    </div>
+                                    <div class="small text-secondary mt-1 producto-proveedor">
+                                        <i class="bi bi-truck me-1"></i>
+                                        {{ producto.proveedor }}
+                                    </div>
+                                </td>
+                                <!-- Inventario por lotes -->
+                                <td class="sub-table-container">
+                                    <table class="table table-sm table-borderless sub-table mb-0 w-100">
+                                        <!-- Encabezado exclusivo para celulares -->
+                                        <thead class="encabezado-lotes-movil">
+                                            <tr>
+                                                <th class="lote-numero">Lote</th>
+                                                <th class="lote-stock">Stock</th>
+                                                <th class="lote-caducidad">Caducidad</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for lote in producto.lotes_disponibles %}
+                                                <tr class="{% if not forloop.last %}border-bottom{% endif %}">
+                                                    <td class="lote-numero">
+                                                        <i class="bi bi-box-seam text-secondary me-1"></i>
+                                                        <span class="fw-semibold">
+                                                            <span class="etiqueta-lote">Lote</span>
+                                                            {{ lote.numero_lote|stringformat:"02d" }}
+                                                        </span>
+                                                    </td>
+                                                    <td class="lote-stock">
+                                                        <span class="badge bg-secondary">
+                                                            {{ lote.cantidad|floatformat:2 }}
+                                                            {{ producto.unidad_medida }}
+                                                        </span>
+                                                    </td>
+                                                    <td class="lote-caducidad">
+                                                        <i class="bi bi-calendar-event text-secondary me-1"></i>
+                                                        {{ lote.fecha_caducidad|date:"d/m/Y" }}
+                                                    </td>
+                                                </tr>
+                                            {% empty %}
+                                                <tr>
+                                                    <td colspan="3" class="text-secondary small sin-lotes">
+                                                        <i class="bi bi-inbox me-1"></i>
+                                                        Sin lotes disponibles
+                                                    </td>
+                                                </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                    <!-- Resumen del inventario -->
+                                    <div class="inventario-resumen">
+                                        <span class="fw-semibold inventario-stock-general">
+                                            <span>Stock general:</span>
+                                            <span class="valor-stock-general {% if producto.stock <= 0 %}text-danger{% endif %}">
+                                                {{ producto.stock|floatformat:2 }}
+                                                {{ producto.unidad_medida }}
+                                            </span>
                                         </span>
-                                    </td>
-                                    <td class="lote-caducidad">
-                                        <i class="bi bi-calendar-event text-secondary me-1"></i>
-                                        {{ lote.fecha_caducidad|date:"d/m/Y" }}
-                                    </td>
-                                </tr>
-                                {% empty %}
-                                <tr>
-                                    <td class="text-secondary small">
-                                        <i class="bi bi-inbox me-1"></i> Sin lotes disponibles
-                                    </td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                        <div class="inventario-resumen">
-                            <span class="fw-semibold">
-                                Stock general:
-                                <span class="{% if producto.stock <= 0 %}text-danger{% endif %}">
-                                    {{ producto.stock|floatformat:2 }} {{ producto.unidad_medida }}
-                                </span>
-                            </span>
-                            <span class="text-secondary">
-                                Costo: <span class="fw-semibold">${{ producto.costo|floatformat:2 }}</span>
-                            </span>
-                        </div>
-                    </td>
-                    <td class="text-center align-middle">
-                        {% if producto.estado %}
-                            <span class="badge bg-custom-success">Activo</span>
-                        {% else %}
-                            <span class="badge bg-custom-danger">Inactivo</span>
-                        {% endif %}
-                    </td>
-                    <td class="text-center align-middle">
-                        <div class="d-flex justify-content-center gap-2">
-                            <a href="{% url 'editar_producto_granel' producto.id %}"
-                               class="btn btn-custom-info btn-sm" title="Editar">
-                                <i class="bi bi-pencil"></i>
-                            </a>
-                            <a href="{% url 'eliminar_producto_granel' producto.id %}"
-                               class="btn btn-custom-danger btn-sm btn-delete" title="Desactivar">
-                                <i class="bi bi-trash"></i>
-                            </a>
-                        </div>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                                        <span class="text-secondary inventario-costo">
+                                            Costo:
+                                            <span class="fw-semibold">${{ producto.costo|floatformat:2 }}</span>
+                                        </span>
+                                    </div>
+                                </td>
+                                <!-- Estado -->
+                                <td class="text-center align-middle producto-estado">
+                                    {% if producto.estado %}
+                                        <span class="badge bg-custom-success">Activo</span>
+                                    {% else %}
+                                        <span class="badge bg-custom-danger">Inactivo</span>
+                                    {% endif %}
+                                </td>
+                                <!-- Acciones -->
+                                <td class="text-center align-middle producto-acciones">
+                                    <div class="d-flex justify-content-center gap-2 acciones-producto">
+                                        <a href="{% url 'editar_producto_granel' producto.id %}"
+                                           class="btn btn-custom-info btn-sm"
+                                           title="Editar">
+                                            <i class="bi bi-pencil"></i>
+                                            <span class="texto-accion-movil">Editar</span>
+                                        </a>
+                                        <a href="{% url 'eliminar_producto_granel' producto.id %}"
+                                           class="btn btn-custom-danger btn-sm btn-delete"
+                                           title="Desactivar">
+                                            <i class="bi bi-trash"></i>
+                                            <span class="texto-accion-movil">Desactivar</span>
+                                        </a>
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <!-- Mostrar productos inactivos -->
+            <div class="form-check form-switch mt-3">
+                <input class="form-check-input"
+                       type="checkbox"
+                       id="toggleEstado"
+                       {% if mostrar_todos %}checked{% endif %}>
+                <label class="form-check-label" for="toggleEstado">Mostrar todos los productos (incluir inactivos)</label>
+            </div>
+        </div>
     </div>
-
-    <div class="form-check form-switch mt-3">
-        <input class="form-check-input" type="checkbox" id="toggleEstado"
-               {% if mostrar_todos %}checked{% endif %}>
-        <label class="form-check-label" for="toggleEstado">
-            Mostrar todos los productos (incluir inactivos)
-        </label>
-    </div>
-</div>
-
-{% include "Partials/notificaciones.html" %}
-
-<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="https://cdn.datatables.net/2.2.2/js/dataTables.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-<script src="{% static 'js/ProductoGranel/listar_productos.js' %}"></script>
+    {% include "Partials/notificaciones.html" %}
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.datatables.net/2.2.2/js/dataTables.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="{% static 'js/ProductoGranel/listar_productos.js' %}"></script>
 {% endblock %}

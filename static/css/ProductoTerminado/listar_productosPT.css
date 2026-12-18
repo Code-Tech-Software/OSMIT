@@ -1,133 +1,221 @@
-
 /* =========================================
    LISTADO DE PRODUCTOS TERMINADOS
 ========================================= */
-#listarProductosPT { min-width: 0; }
+#listarProductosPT {
+    min-width: 0;
+}
+
 #listarProductosPT .truncate-text {
     max-width: 150px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
-#listarProductosPT .sub-table-container { padding: 0 !important; }
-#listarProductosPT .sub-table { background-color: transparent; }
+
+#listarProductosPT .sub-table-container {
+    padding: 0 !important;
+}
+
+#listarProductosPT .sub-table {
+    background-color: transparent;
+}
+
 #listarProductosPT .sub-table td {
     padding: .5rem;
     vertical-align: middle;
 }
-#listarProductosPT .sub-table .badge { white-space: nowrap; }
-#listarProductosPT .dt-container { min-width: 0; }
 
+#listarProductosPT .sub-table .badge {
+    white-space: nowrap;
+}
 
-/* Distribución de columnas de variaciones */
-#listarProductosPT .variacion-presentacion { width: 30%; }
-#listarProductosPT .variacion-codigo { width: 20%; }
-#listarProductosPT .variacion-costo { width: 15%; text-align: center; }
-#listarProductosPT .variacion-precio { width: 15%; text-align: center; }
-#listarProductosPT .variacion-stock { width: 20%; text-align: right; }
+#listarProductosPT .dt-container {
+    min-width: 0;
+}
+
+#listarProductosPT .form-check-input,
+#listarProductosPT .form-check-label {
+    cursor: pointer;
+}
+
+#listarProductosPT .encabezado-variaciones-movil,
+#listarProductosPT .texto-accion-movil {
+    display: none;
+}
 
 
 /* =========================================
-   MODO OSCURO
+   DISTRIBUCIÓN DE VARIACIONES
 ========================================= */
-body.dark-mode #listarProductosPT,
-[data-bs-theme="dark"] #listarProductosPT {
-    color: #e9ecef;
+#listarProductosPT .variacion-presentacion {
+    width: 30%;
 }
-body.dark-mode #listarProductosPT .section-title .text-dark,
-[data-bs-theme="dark"] #listarProductosPT .section-title .text-dark {
-    color: #e9ecef !important;
+
+#listarProductosPT .variacion-codigo {
+    width: 20%;
 }
-body.dark-mode #listarProductosPT .text-secondary,
-[data-bs-theme="dark"] #listarProductosPT .text-secondary {
-    color: #adb5bd !important;
+
+#listarProductosPT .variacion-costo {
+    width: 15%;
+    text-align: center;
 }
-body.dark-mode #listarProductosPT .custom-card,
-[data-bs-theme="dark"] #listarProductosPT .custom-card {
-    background: #252a32;
-    color: #e9ecef;
-    border-color: #49515b;
+
+#listarProductosPT .variacion-precio {
+    width: 15%;
+    text-align: center;
 }
-body.dark-mode #listarProductosPT #productosPTTable,
-[data-bs-theme="dark"] #listarProductosPT #productosPTTable {
-    --bs-table-bg: #252a32;
-    --bs-table-color: #e9ecef;
-    --bs-table-border-color: #49515b;
-    --bs-table-striped-bg: #2d3540;
-    --bs-table-striped-color: #e9ecef;
-    --bs-table-hover-bg: #343d49;
-    --bs-table-hover-color: #e9ecef;
+
+#listarProductosPT .variacion-stock {
+    width: 20%;
+    text-align: right;
 }
-body.dark-mode #listarProductosPT #productosPTTable thead th,
-[data-bs-theme="dark"] #listarProductosPT #productosPTTable thead th {
-    background-color: #303844 !important;
-    color: #e9ecef !important;
-    border-color: #49515b !important;
+
+
+/* =========================================
+   MODO OSCURO - GENERAL
+========================================= */
+html[data-bs-theme="dark"] #listarProductosPT {
+    color: var(--color-text-primary);
 }
-body.dark-mode #listarProductosPT .sub-table,
-[data-bs-theme="dark"] #listarProductosPT .sub-table {
+
+html[data-bs-theme="dark"] #listarProductosPT .text-dark {
+    color: var(--color-text-primary) !important;
+}
+
+html[data-bs-theme="dark"] #listarProductosPT .text-secondary,
+html[data-bs-theme="dark"] #listarProductosPT .text-muted {
+    color: var(--color-text-secondary) !important;
+}
+
+html[data-bs-theme="dark"] #listarProductosPT .custom-card {
+    background-color: var(--color-surface);
+    color: var(--color-text-primary);
+    border-color: var(--color-border);
+}
+
+
+/* =========================================
+   MODO OSCURO - TABLA PRINCIPAL
+========================================= */
+html[data-bs-theme="dark"] #listarProductosPT #productosPTTable {
+    --bs-table-bg: var(--color-surface);
+    --bs-table-color: var(--color-text-primary);
+    --bs-table-border-color: var(--color-border);
+    --bs-table-striped-bg: var(--color-bg);
+    --bs-table-striped-color: var(--color-text-primary);
+    --bs-table-hover-bg: var(--user-bg-color);
+    --bs-table-hover-color: var(--color-text-primary);
+
+    background-color: var(--color-surface);
+    color: var(--color-text-primary);
+    border-color: var(--color-border);
+}
+
+html[data-bs-theme="dark"] #listarProductosPT #productosPTTable>thead>tr>th {
+    background-color: var(--user-bg-color) !important;
+    color: var(--color-text-primary) !important;
+    border-color: var(--color-border) !important;
+}
+
+html[data-bs-theme="dark"] #listarProductosPT #productosPTTable>tbody>tr>td {
+    background-color: var(--color-surface);
+    color: var(--color-text-primary);
+    border-color: var(--color-border);
+    box-shadow: none !important;
+}
+
+html[data-bs-theme="dark"] #listarProductosPT #productosPTTable>tbody>tr:nth-of-type(odd)>td {
+    background-color: var(--color-bg);
+}
+
+
+/* =========================================
+   MODO OSCURO - SUBTABLA
+========================================= */
+html[data-bs-theme="dark"] #listarProductosPT .sub-table {
     --bs-table-bg: transparent;
-    --bs-table-color: #e9ecef;
-    --bs-table-border-color: #49515b;
-    background: transparent !important;
-    color: #e9ecef;
+    --bs-table-color: var(--color-text-primary);
+    --bs-table-border-color: var(--color-border);
+
+    background-color: transparent !important;
+    color: var(--color-text-primary);
 }
-body.dark-mode #listarProductosPT .sub-table td,
-[data-bs-theme="dark"] #listarProductosPT .sub-table td {
-    background: transparent !important;
-    color: #e9ecef;
-    border-color: #49515b;
+
+html[data-bs-theme="dark"] #listarProductosPT .sub-table td {
+    background-color: transparent !important;
+    color: var(--color-text-primary);
+    border-color: var(--color-border);
+    box-shadow: none !important;
 }
-body.dark-mode #listarProductosPT .sub-table .text-muted,
-[data-bs-theme="dark"] #listarProductosPT .sub-table .text-muted {
-    color: #adb5bd !important;
+
+html[data-bs-theme="dark"] #listarProductosPT .sub-table .border-bottom {
+    border-color: var(--color-border) !important;
 }
-body.dark-mode #listarProductosPT .sub-table .text-success,
-[data-bs-theme="dark"] #listarProductosPT .sub-table .text-success {
+
+html[data-bs-theme="dark"] #listarProductosPT .sub-table .text-success {
     color: #75d6a1 !important;
 }
-body.dark-mode #listarProductosPT .form-check-label.text-dark,
-[data-bs-theme="dark"] #listarProductosPT .form-check-label.text-dark {
-    color: #e9ecef !important;
-}
-body.dark-mode #listarProductosPT .dt-container,
-[data-bs-theme="dark"] #listarProductosPT .dt-container {
-    color: #e9ecef;
-}
-body.dark-mode #listarProductosPT .dt-input,
-[data-bs-theme="dark"] #listarProductosPT .dt-input {
-    background: #303844;
-    color: #e9ecef;
-    border-color: #49515b;
-    color-scheme: dark;
-}
-body.dark-mode #listarProductosPT .dt-paging-button,
-[data-bs-theme="dark"] #listarProductosPT .dt-paging-button {
-    color: #e9ecef !important;
-}
-body.dark-mode #listarProductosPT .dt-paging-button.current,
-[data-bs-theme="dark"] #listarProductosPT .dt-paging-button.current {
-    background: #3b4552 !important;
-    border-color: #596473 !important;
-    color: #fff !important;
-}
-body.dark-mode #listarProductosPT .dt-info,
-body.dark-mode #listarProductosPT .dt-length,
-body.dark-mode #listarProductosPT .dt-search,
-[data-bs-theme="dark"] #listarProductosPT .dt-info,
-[data-bs-theme="dark"] #listarProductosPT .dt-length,
-[data-bs-theme="dark"] #listarProductosPT .dt-search {
-    color: #e9ecef;
-}
+
 
 /* =========================================
-   TABLETS Y CELULARES
+   MODO OSCURO - DATATABLES
+========================================= */
+html[data-bs-theme="dark"] #listarProductosPT .dt-container,
+html[data-bs-theme="dark"] #listarProductosPT .dt-info,
+html[data-bs-theme="dark"] #listarProductosPT .dt-length,
+html[data-bs-theme="dark"] #listarProductosPT .dt-search {
+    color: var(--color-text-primary);
+}
+
+html[data-bs-theme="dark"] #listarProductosPT .dt-input {
+    background-color: var(--user-bg-color);
+    color: var(--color-text-primary);
+    border-color: var(--color-border);
+    color-scheme: dark;
+}
+
+html[data-bs-theme="dark"] #listarProductosPT .dt-input:focus {
+    border-color: #6ea8fe;
+    outline: none;
+}
+
+html[data-bs-theme="dark"] #listarProductosPT .dt-input::placeholder {
+    color: var(--color-text-secondary);
+}
+
+html[data-bs-theme="dark"] #listarProductosPT .dt-paging-button {
+    color: var(--color-text-primary) !important;
+}
+
+html[data-bs-theme="dark"] #listarProductosPT .dt-paging-button.current {
+    background: var(--user-bg-color) !important;
+    border-color: var(--color-border) !important;
+    color: var(--color-text-primary) !important;
+}
+
+html[data-bs-theme="dark"] #listarProductosPT .dt-paging-button:not(.disabled):hover {
+    background: var(--color-bg) !important;
+    border-color: var(--color-border) !important;
+    color: var(--color-text-primary) !important;
+}
+
+html[data-bs-theme="dark"] #listarProductosPT .dt-paging-button.disabled {
+    background: transparent !important;
+    border-color: transparent !important;
+    opacity: .5;
+}
+
+
+/* =========================================
+   RESPONSIVE - TABLETAS
 ========================================= */
 @media (max-width: 1199.98px) {
+
     #listarProductosPT .custom-card {
         min-width: 0;
         padding: 15px;
     }
+
     #listarProductosPT .table-responsive {
         width: 100%;
         max-width: 100%;
@@ -135,57 +223,434 @@ body.dark-mode #listarProductosPT .dt-search,
         -webkit-overflow-scrolling: touch;
         scrollbar-width: thin;
     }
+
     #listarProductosPT #productosPTTable {
         width: max-content !important;
         min-width: 100%;
     }
-    #listarProductosPT #productosPTTable > thead > tr > th,
-    #listarProductosPT #productosPTTable > tbody > tr > td {
+
+    #listarProductosPT #productosPTTable>thead>tr>th,
+    #listarProductosPT #productosPTTable>tbody>tr>td {
         padding: 8px 6px;
         font-size: .85rem;
     }
-    #listarProductosPT #productosPTTable > tbody > tr > td:first-child {
+
+    #listarProductosPT .producto-nombre {
         min-width: 140px;
         max-width: 180px;
         overflow-wrap: anywhere;
     }
+
     #listarProductosPT .sub-table {
         min-width: 650px;
     }
+
     #listarProductosPT .sub-table td {
         padding: 6px;
         font-size: .8rem;
     }
+
     #listarProductosPT .dt-layout-row {
         flex-wrap: wrap;
         gap: 10px;
     }
-    #listarProductosPT .dt-input { max-width: 100%; }
+
+    #listarProductosPT .dt-input {
+        max-width: 100%;
+    }
 }
 
+
 /* =========================================
-   CELULARES
+   RESPONSIVE - CELULARES
 ========================================= */
 @media (max-width: 767.98px) {
-    #listarProductosPT .custom-card { padding: 10px; }
-    #listarProductosPT .agregar-producto-container {
-        text-align: stretch !important;
+
+    /* Contenedor general */
+    #listarProductosPT .custom-card {
+        padding: 10px;
+        min-width: 0;
     }
+
+    #listarProductosPT .section-title {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        margin-bottom: 15px;
+    }
+
+    #listarProductosPT .separador-titulo {
+        display: none;
+    }
+
+    #listarProductosPT .subtitulo-productos {
+        font-size: .85rem;
+    }
+
     #listarProductosPT .agregar-producto-container .btn {
         width: 100%;
+        min-height: 42px;
+        margin-bottom: 15px !important;
     }
-    #listarProductosPT #productosPTTable > tbody > tr > td:first-child {
-        min-width: 110px;
-        max-width: 145px;
+
+    #listarProductosPT .orden-productos-container {
+        justify-content: flex-start !important;
     }
-    #listarProductosPT .sub-table { min-width: 600px; }
-    #listarProductosPT .sub-table td { padding: 5px 4px; }
-    #listarProductosPT .dt-layout-row {
-        justify-content: center;
+
+    #listarProductosPT .form-check-label {
+        font-size: .85rem;
+    }
+
+
+    /* =====================================
+       TABLA PRINCIPAL COMO TARJETAS
+    ===================================== */
+    #listarProductosPT .table-responsive {
+        overflow: visible;
+    }
+
+    #listarProductosPT #productosPTTable,
+    #listarProductosPT #productosPTTable>tbody {
+        display: block;
+        width: 100% !important;
+        min-width: 0 !important;
+        border: none !important;
+        background-color: transparent !important;
+    }
+
+    #listarProductosPT #productosPTTable>colgroup {
+        display: none;
+    }
+
+    /* Ocultar encabezado principal */
+    #listarProductosPT #productosPTTable>thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    /* Cada producto se convierte en tarjeta */
+    #listarProductosPT #productosPTTable>tbody>tr.producto-fila {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "nombre estado"
+            "variaciones variaciones"
+            "acciones acciones";
+        gap: 10px;
+        padding: 12px;
+        margin-bottom: 12px;
+        background-color: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: 8px;
+    }
+
+    #listarProductosPT #productosPTTable>tbody>tr.producto-fila>td {
+        display: block;
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: none !important;
+        padding: 0 !important;
+        border: none !important;
+        background-color: transparent !important;
+        box-shadow: none !important;
+    }
+
+
+    /* =====================================
+       NOMBRE Y ESTADO
+    ===================================== */
+    #listarProductosPT .producto-nombre {
+        grid-area: nombre;
+        align-self: center;
+        font-size: .95rem !important;
+        font-weight: 700;
+        color: var(--color-text-primary);
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
+    #listarProductosPT .producto-estado {
+        grid-area: estado;
+        align-self: center;
+        justify-self: end;
+    }
+
+    #listarProductosPT .producto-estado .badge {
+        padding: 6px 9px;
+        font-size: .7rem;
+    }
+
+
+    /* =====================================
+       TABLA INTERNA DE VARIACIONES
+    ===================================== */
+    #listarProductosPT .sub-table-container {
+        grid-area: variaciones;
+    }
+
+    #listarProductosPT .sub-table {
+        width: 100% !important;
+        min-width: 0 !important;
+        table-layout: fixed;
+        margin-bottom: 0 !important;
+    }
+
+    /* Mostrar encabezado exclusivo de celular */
+    #listarProductosPT .encabezado-variaciones-movil {
+        display: table-header-group;
+    }
+
+    #listarProductosPT .encabezado-variaciones-movil th {
+        padding: 7px 3px;
+        font-size: .7rem;
+        font-weight: 600;
+        color: var(--color-text-secondary);
+        background-color: transparent !important;
+        border-top: 1px solid var(--color-border);
+        border-bottom: 1px solid var(--color-border);
+    }
+
+    /* Ocultar código de barras y costo */
+    #listarProductosPT .variacion-codigo,
+    #listarProductosPT .variacion-costo {
+        display: none !important;
+    }
+
+    /* Redistribuir las tres columnas visibles */
+    #listarProductosPT .variacion-presentacion {
+        width: 46%;
+        text-align: left;
+    }
+
+    #listarProductosPT .variacion-precio {
+        width: 28%;
         text-align: center;
     }
+
+    #listarProductosPT .variacion-stock {
+        width: 26%;
+        text-align: right;
+    }
+
+    #listarProductosPT .sub-table td {
+        padding: 9px 3px;
+        font-size: .8rem;
+        vertical-align: middle;
+        background-color: transparent !important;
+        box-shadow: none !important;
+    }
+
+    #listarProductosPT .sub-table .truncate-text {
+        max-width: none;
+        white-space: normal;
+        overflow: visible;
+        overflow-wrap: anywhere;
+        text-overflow: clip;
+    }
+
+    /* Ocultar icono de presentación */
+    #listarProductosPT .variacion-presentacion .bi {
+        display: none;
+    }
+
+    /* El encabezado ya indica Precio y Stock */
+    #listarProductosPT .etiqueta-precio,
+    #listarProductosPT .etiqueta-stock {
+        display: none;
+    }
+
+    #listarProductosPT .variacion-stock .badge {
+        font-size: .75rem;
+        min-width: 40px;
+        padding: 5px 7px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    #listarProductosPT .sub-table tbody tr.border-bottom {
+        border-color: var(--color-border) !important;
+    }
+
+
+    /* =====================================
+       ACCIONES DEL PRODUCTO
+    ===================================== */
+    #listarProductosPT .producto-acciones {
+        grid-area: acciones;
+    }
+
+    #listarProductosPT .acciones-producto {
+        padding-top: 10px;
+        border-top: 1px solid var(--color-border);
+    }
+
+    #listarProductosPT .acciones-producto .btn {
+        flex: 1;
+        min-height: 40px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 6px;
+        font-size: .8rem;
+    }
+
+    #listarProductosPT .texto-accion-movil {
+        display: inline;
+    }
+
+    /* Evitar espacio vacío para usuarios no administradores */
+    #listarProductosPT[data-admin="false"] #productosPTTable>tbody>tr.producto-fila {
+        grid-template-areas:
+            "nombre estado"
+            "variaciones variaciones";
+    }
+
+
+    /* =====================================
+       DATATABLES - CELULARES
+    ===================================== */
+    #listarProductosPT .dt-layout-row {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        width: 100%;
+        margin: 10px 0;
+    }
+
+    #listarProductosPT .dt-layout-cell {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        margin: 0 !important;
+    }
+
     #listarProductosPT .dt-search,
-    #listarProductosPT .dt-length { width: 100%; }
-    #listarProductosPT .dt-search input { width: 100%; }
-    #listarProductosPT .dt-paging { max-width: 100%; }
+    #listarProductosPT .dt-length {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 8px;
+        width: 100%;
+        font-size: .85rem;
+    }
+
+    #listarProductosPT .dt-search {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    #listarProductosPT .dt-search label {
+        text-align: left;
+    }
+
+    #listarProductosPT .dt-search input {
+        width: 100%;
+        min-width: 0;
+        min-height: 42px;
+        margin: 0 !important;
+        font-size: 1rem;
+    }
+
+    #listarProductosPT .dt-length select {
+        min-height: 38px;
+    }
+
+    #listarProductosPT .dt-info {
+        text-align: center;
+        font-size: .75rem;
+        white-space: normal;
+    }
+
+    #listarProductosPT .dt-paging {
+        max-width: 100%;
+        text-align: center;
+    }
+
+    #listarProductosPT .dt-paging nav {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 3px;
+    }
+
+    #listarProductosPT .dt-paging-button {
+        min-width: 34px;
+        min-height: 36px;
+        padding: 5px !important;
+        margin: 0 !important;
+        font-size: .8rem;
+    }
+
+    /* Mensaje cuando no existen resultados */
+    #listarProductosPT #productosPTTable>tbody>tr>td.dt-empty {
+        display: block;
+        width: 100% !important;
+        padding: 15px !important;
+        text-align: center;
+        white-space: normal;
+    }
+
+
+    /* =====================================
+       MODO OSCURO - TARJETAS MÓVILES
+    ===================================== */
+    html[data-bs-theme="dark"] #listarProductosPT #productosPTTable>tbody>tr.producto-fila {
+        background-color: var(--color-bg);
+        border-color: var(--color-border);
+    }
+
+    html[data-bs-theme="dark"] #listarProductosPT #productosPTTable>tbody>tr.producto-fila>td {
+        background-color: transparent !important;
+        box-shadow: none !important;
+    }
+
+    html[data-bs-theme="dark"] #listarProductosPT .encabezado-variaciones-movil th {
+        background-color: transparent !important;
+        color: var(--color-text-secondary) !important;
+        border-color: var(--color-border);
+    }
+}
+
+
+/* =========================================
+   CELULARES PEQUEÑOS
+========================================= */
+@media (max-width: 375px) {
+
+    #listarProductosPT .custom-card {
+        padding: 8px;
+    }
+
+    #listarProductosPT #productosPTTable>tbody>tr.producto-fila {
+        padding: 9px;
+        gap: 8px;
+    }
+
+    #listarProductosPT .producto-nombre {
+        font-size: .85rem !important;
+    }
+
+    #listarProductosPT .sub-table td {
+        font-size: .75rem;
+    }
+
+    #listarProductosPT .variacion-presentacion {
+        width: 44%;
+    }
+
+    #listarProductosPT .variacion-precio {
+        width: 30%;
+    }
+
+    #listarProductosPT .variacion-stock {
+        width: 26%;
+    }
 }

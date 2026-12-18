@@ -167,12 +167,16 @@
                                 {% if user|has_role:"Administrador,Producto Terminado" %}
                                     <li><a href="{% url 'registrar_entradaPT' %}"
    class="sub-menu-link">Registrar Entrada</a></li>
-                                    <li><a href="{% url 'registrar_entrada_especialPT' %}"
-   class="sub-menu-link">Registrar Entrada Especial</a></li>
+                                    {% comment %}
+                <li><a href="{% url 'registrar_entrada_especialPT' %}"
+                       class="sub-menu-link">Registrar Entrada Especial</a></li>
+                                    {% endcomment %}
                                     <li><a href="{% url 'registrar_salidaPT' %}"
    class="sub-menu-link">Registrar Salida</a></li>
-                                    <li><a href="{% url 'registrar_salida_especialPT' %}"
-   class="sub-menu-link">Registrar Salida Especial</a></li>
+                                    {% comment %}
+                <li><a href="{% url 'registrar_salida_especialPT' %}"
+                       class="sub-menu-link">Registrar Salida Especial</a></li>
+                                    {% endcomment %}
                                 {% endif %}
                                 <!-- Historiales -->
                                 <li><a href="{% url 'historial_entradasPT' %}"

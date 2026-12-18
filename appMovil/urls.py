@@ -96,6 +96,10 @@ urlpatterns = [
     path( 'minibodega/cortes/ajustar/<int:corte_id>/',views.ajustar_inventario_minibodega,name='ajustar_inventario_minibodega'),
     path("corte-minibodega/<int:corte_id>/pdf/", views.pdf_corte_minibodega, name="pdf_corte_minibodega"),
 
+    #Actualizacionesde la aplicacion de andorid
+    path('actualizaciones/consultar/', views.consultar_actualizaciones, name='consultar_actualizaciones'),
+    path('actualizaciones/descargar/', views.descargar_actualizacion, name='descargar_actualizacion'),
+
 # ---------------------------------------------------------------------------------------- CARGAR CSV
     path('cargar-clientes/', views.cargar_clientes_csv, name='cargar_clientes_csv'),
     path('cargar-productos/', views.cargar_productos_csv, name='cargar_productos'),

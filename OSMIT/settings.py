@@ -178,3 +178,12 @@ PUSHER_KEY = os.getenv('PUSHER_KEY')
 PUSHER_SECRET = os.getenv('PUSHER_SECRET')
 PUSHER_CLUSTER = os.getenv('PUSHER_CLUSTER')
 OSMIT_ADMIN_PIN_HASH = os.getenv("OSMIT_ADMIN_PIN_HASH", "")
+
+# ==========================================================
+# ACTUALIZACIONES DE LA APLICACIÓN ANDROID
+# ==========================================================
+
+GITHUB_UPDATE_TOKEN = os.getenv("GITHUB_UPDATE_TOKEN", "")
+GITHUB_UPDATE_OWNER = os.getenv("GITHUB_UPDATE_OWNER", "")
+GITHUB_UPDATE_REPO = os.getenv("GITHUB_UPDATE_REPO", "")
+GITHUB_UPDATE_CHANNEL = os.getenv("GITHUB_UPDATE_CHANNEL", "stable")

@@ -11,10 +11,11 @@
           href="{% static 'css/ProductoTerminado/listar_productosPT.css' %}">
     <div id="listarProductosPT"
          data-admin="{% if user|has_role:'Administrador' %}true{% else %}false{% endif %}">
+        <!-- Encabezado -->
         <div class="section-title">
             <span class="fw-bold">Gestión de Productos</span>
-            <span class="mx-2">|</span>
-            <span class="text-secondary">Productos Terminados (Agrupados)</span>
+            <span class="mx-2 separador-titulo">|</span>
+            <span class="text-secondary subtitulo-productos">Productos Terminados (Agrupados)</span>
         </div>
         {% if user|has_role:"Administrador" %}
             <div class="text-end agregar-producto-container">
@@ -25,7 +26,8 @@
             </div>
         {% endif %}
         <div class="custom-card">
-            <div class="d-flex justify-content-end align-items-center mb-3">
+            <!-- Orden personalizado -->
+            <div class="d-flex justify-content-end align-items-center mb-3 orden-productos-container">
                 <div class="form-check form-switch">
                     <input class="form-check-input"
                            type="checkbox"
@@ -35,6 +37,7 @@
                     <label class="form-check-label fw-semibold" for="ordenPersonalizado">Orden de ruta</label>
                 </div>
             </div>
+            <!-- Tabla principal -->
             <div class="table-responsive">
                 <table id="productosPTTable"
                        class="table table-striped table-bordered align-middle">
@@ -51,54 +54,77 @@
                     <tbody>
                         {% regroup variaciones by producto as productos_agrupados %}
                         {% for grupo in productos_agrupados %}
-                            <tr>
-                                <td class="fw-bold align-middle"
+                            <tr class="producto-fila">
+                                <!-- Nombre del producto -->
+                                <td class="fw-bold align-middle producto-nombre"
                                     title="{{ grupo.grouper.nombre }}">{{ grupo.grouper.nombre }}</td>
+                                <!-- Variaciones -->
                                 <td class="sub-table-container">
                                     <table class="table table-sm table-borderless sub-table mb-0 w-100">
+                                        <!-- Encabezado exclusivo para celulares -->
+                                        <thead class="encabezado-variaciones-movil">
+                                            <tr>
+                                                <th class="variacion-presentacion">Variación</th>
+                                                <th class="variacion-codigo">Código</th>
+                                                <th class="variacion-costo">Costo</th>
+                                                <th class="variacion-precio">Precio</th>
+                                                <th class="variacion-stock">Stock</th>
+                                            </tr>
+                                        </thead>
                                         <tbody>
                                             {% for var in grupo.list %}
                                                 <tr class="{% if not forloop.last %}border-bottom{% endif %}">
                                                     <td class="truncate-text variacion-presentacion"
                                                         title="{{ var.presentacion }}">
-                                                        <i class="bi bi-box-seam text-secondary me-1"></i> {{ var.presentacion }}
+                                                        <i class="bi bi-box-seam text-secondary me-1"></i>
+                                                        {{ var.presentacion }}
                                                     </td>
                                                     <td class="text-muted small variacion-codigo">
-                                                        <i class="bi bi-upc-scan"></i> {{ var.codigo_barras|default:"N/A" }}
+                                                        <i class="bi bi-upc-scan"></i>
+                                                        {{ var.codigo_barras|default:"N/A" }}
                                                     </td>
                                                     <td class="variacion-costo">
-                                                        <span class="text-muted">Costo:</span> ${{ var.costo }}
+                                                        <span class="text-muted">Costo:</span>
+                                                        ${{ var.costo }}
                                                     </td>
                                                     <td class="fw-bold text-success variacion-precio">
-                                                        <span class="fw-normal">Precio:</span> ${{ var.precio }}
+                                                        <span class="fw-normal etiqueta-precio">Precio:</span>
+                                                        ${{ var.precio }}
                                                     </td>
                                                     <td class="variacion-stock">
-                                                        <span class="badge bg-secondary">Stock: {{ var.stock }}</span>
+                                                        <span class="badge bg-secondary">
+                                                            <span class="etiqueta-stock">Stock:</span>
+                                                            {{ var.stock }}
+                                                        </span>
                                                     </td>
                                                 </tr>
                                             {% endfor %}
                                         </tbody>
                                     </table>
                                 </td>
-                                <td class="text-center align-middle">
+                                <!-- Estado -->
+                                <td class="text-center align-middle producto-estado">
                                     {% if grupo.grouper.estado %}
                                         <span class="badge bg-custom-success">Activo</span>
                                     {% else %}
                                         <span class="badge bg-custom-danger">Inactivo</span>
                                     {% endif %}
                                 </td>
+                                <!-- Acciones -->
                                 {% if user|has_role:"Administrador" %}
-                                    <td class="text-center align-middle">
-                                        <div class="d-flex justify-content-center gap-2">
+                                    <td class="text-center align-middle producto-acciones">
+                                        <div class="d-flex justify-content-center gap-2 acciones-producto">
                                             <a href="{% url 'editar_productoPT' grupo.grouper.id %}"
                                                class="btn btn-custom-info btn-sm"
                                                title="Editar Producto">
                                                 <i class="bi bi-pencil"></i>
+                                                <span class="texto-accion-movil">Editar</span>
                                             </a>
                                             <a href="{% url 'eliminar_productoPT' grupo.grouper.id %}"
                                                class="btn btn-custom-danger btn-sm btn-delete"
                                                title="Eliminar Producto">
                                                 <i class="bi bi-trash"></i>
+                                                <span class="texto-accion-movil">Eliminar</span>
                                             </a>
                                         </div>
                                     </td>
@@ -108,13 +134,13 @@
                     </tbody>
                 </table>
             </div>
+            <!-- Mostrar productos inactivos -->
             <div class="form-check form-switch mt-3">
                 <input class="form-check-input"
                        type="checkbox"
                        id="toggleEstado"
                        {% if mostrar_todos %}checked{% endif %}>
-                <label class="form-check-label text-dark"
-                       for="toggleEstado">Mostrar todos los productos (incluir inactivos)</label>
+                <label class="form-check-label text-dark" for="toggleEstado">Mostrar todos los productos (incluir inactivos)</label>
             </div>
         </div>
     </div>

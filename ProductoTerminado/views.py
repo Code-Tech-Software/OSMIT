@@ -3881,8 +3881,8 @@ def reporte_salidas_semanales_pt(request):
         "MIX VERDE", "MIX ROJO"
     ]
     orden_presentaciones = [
-        "Minis", "Chico", "Mediano", "Grande", "250g", "500g",
-        "1kg", "Kiosko", "Grande 150g", "Grande 140g", "Pieza"
+        "Minis", "Chico", "Mediano", "Grande", "125g", "250g",
+        "500g", "1kg", "Kiosko", "Grande 150g", "Grande 140g", "Pieza"
     ]
     prefijos_especiales = ["ML ", "Y ", "YML ", "YV ", "JP ", "N "]
     mapa_productos = {nombre.upper(): i for i, nombre in enumerate(orden_productos)}
@@ -4359,8 +4359,8 @@ def reporte_diario_pt_html(request):
     })
 
 ORDEN_PRESENTACIONES_REPORTE_DIARIO_PT = [
-    "Minis", "Chico", "Mediano", "Grande", "250g", "500g",
-    "1kg", "Kiosko", "Grande 150g", "Grande 140g", "Pieza"
+    "Minis", "Chico", "Mediano", "Grande", "125g", "250g",
+    "500g", "1kg", "Kiosko", "Grande 150g", "Grande 140g", "Pieza"
 ]
 
 ORDEN_PRODUCTOS_REPORTE_DIARIO_PT = [
