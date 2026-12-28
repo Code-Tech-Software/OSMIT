@@ -21,8 +21,8 @@ class ProductoGranelForm(forms.ModelForm):
         widgets = {
             'nombre': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Nombre del producto'}),
             'categoria_producto': forms.Select(attrs={'class': 'form-control'}),
-            'stock': forms.NumberInput(attrs={'class': 'form-control',  'min': 0}),
-            'stock_min': forms.NumberInput(attrs={'class': 'form-control',  'min': 0}), #'step': '0.5', Es para subir de .5 en .5
+            'stock': forms.NumberInput(attrs={'class': 'form-control', 'min': 0}),
+            'stock_min': forms.NumberInput(attrs={'class': 'form-control', 'min': 0}),
             'unidad_medida': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ej: kg, lts, etc.'}),
             'costo': forms.NumberInput(attrs={'class': 'form-control', 'min': 0}),
             'tiempo_caducidad': forms.NumberInput(attrs={'class': 'form-control', 'placeholder': 'En días', 'min': 0}),
@@ -32,12 +32,18 @@ class ProductoGranelForm(forms.ModelForm):
         }
 
     def __init__(self, *args, **kwargs):
-        super(ProductoGranelForm, self).__init__(*args, **kwargs)
-        # Filtrar solo categorías con estado=True
+        super().__init__(*args, **kwargs)
+
         self.fields['categoria_producto'].queryset = CategoriaProducto.objects.filter(estado=True)
-        # Filtrar solo proveedores con estado=True
         self.fields['proveedor'].queryset = Proveedor.objects.filter(estado=True)
 
+        # Bloquear la modificación del stock en productos existentes.
+        if self.instance and self.instance.pk:
+            self.fields['stock'].disabled = True
+            self.fields['stock'].help_text = (
+                "El stock solo puede modificarse mediante entradas, "
+                "salidas, devoluciones o ajustes de inventario."
+            )
 
 # ----------------------------------------------------------SALIDA
 
@@ -54,10 +60,24 @@ DESTINO_CHOICES = [
 
 
 class SalidaGranelForm(forms.ModelForm):
-    destino = forms.ChoiceField(choices=DESTINO_CHOICES, widget=forms.Select(attrs={'class': 'form-control'}))
+    destino = forms.ChoiceField(
+        choices=[('', 'Selecciona un destino')] + list(DESTINO_CHOICES),
+        widget=forms.Select(attrs={'class': 'form-control'}),
+        required=True,
+        initial='',
+        error_messages={
+            'required': 'Debes seleccionar un destino.',
+            'invalid_choice': 'Selecciona un destino válido.'
+        }
+    )
     nota = forms.CharField(
-        widget=forms.Textarea(attrs={'class': 'form-control', 'rows': 3, 'placeholder': 'Detalles adicionales...'}),
-        required=False)
+        widget=forms.Textarea(attrs={
+            'class': 'form-control',
+            'rows': 3,
+            'placeholder': 'Detalles adicionales...'
+        }),
+        required=False
+    )
 
     class Meta:
         model = SalidaGranel

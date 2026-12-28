@@ -1,80 +1,766 @@
-
-#productosTable th,
-#productosTable td {
-    vertical-align: middle;
-}
-
-#productosTable th:nth-child(2),
-#productosTable th:nth-child(3),
-#productosTable th:nth-child(4) {
-    text-align: left;
-}
-
-.cantidad-entrada {
-    min-width: 110px;
-}
-
-.caducidad-container {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    min-width: 170px;
-}
-
-.caducidad-container .form-check {
-    margin-bottom: 0;
-}
-
-.fecha-caducidad {
+/* =========================================================
+   VARIABLES - MODO CLARO
+   ========================================================= */
+#registrarEntradaGranel {
+    --eg-superficie: #ffffff;
+    --eg-fondo: #f8f9fa;
+    --eg-encabezado: #f1f3f5;
+    --eg-borde: #dee2e6;
+    --eg-texto: #212529;
+    --eg-secundario: #6c757d;
+    --eg-input: #ffffff;
+    --eg-hover: #e9ecef;
+    --eg-danger: #dc3545;
+    --eg-warning: #b58105;
     width: 100%;
+    min-width: 0;
+    color: var(--eg-texto);
 }
 
-.fecha-caducidad:disabled {
+/* =========================================================
+   VARIABLES - MODO OSCURO
+   ========================================================= */
+html[data-bs-theme="dark"] #registrarEntradaGranel {
+    --eg-superficie: var(--color-surface, #242424);
+    --eg-fondo: var(--color-bg, #2b2b2b);
+    --eg-encabezado: var(--user-bg-color, #303030);
+    --eg-borde: var(--color-border, #444444);
+    --eg-texto: var(--color-text-primary, #e9ecef);
+    --eg-secundario: var(--color-text-secondary, #adb5bd);
+    --eg-input: var(--user-bg-color, #2b2b2b);
+    --eg-hover: var(--user-bg-color, #363636);
+    --eg-danger: #ff6b6b;
+    --eg-warning: #ffc107;
+    color-scheme: dark;
+}
+
+/* =========================================================
+   CONTENEDOR PRINCIPAL
+   ========================================================= */
+#registrarEntradaGranel .custom-card {
+    width: 100%;
+    min-width: 0;
+    padding: 20px;
+    background-color: var(--eg-superficie) !important;
+    color: var(--eg-texto);
+    border: 1px solid var(--eg-borde);
+    border-radius: 10px;
+}
+
+#registrarEntradaGranel .text-secondary,
+#registrarEntradaGranel .text-muted {
+    color: var(--eg-secundario) !important;
+}
+
+#registrarEntradaGranel .text-danger {
+    color: var(--eg-danger) !important;
+}
+
+#registrarEntradaGranel .text-warning {
+    color: var(--eg-warning) !important;
+}
+
+#registrarEntradaGranel .table-responsive {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+/* =========================================================
+   TABLA DE PRODUCTOS
+   ========================================================= */
+#registrarEntradaGranel #productosTable {
+    width: 100% !important;
+    margin-bottom: 0;
+    font-size: 0.875rem;
+    --bs-table-bg: var(--eg-superficie);
+    --bs-table-color: var(--eg-texto);
+    --bs-table-border-color: var(--eg-borde);
+    --bs-table-striped-bg: var(--eg-fondo);
+    --bs-table-striped-color: var(--eg-texto);
+    --bs-table-hover-bg: var(--eg-hover);
+    --bs-table-hover-color: var(--eg-texto);
+}
+
+#registrarEntradaGranel #productosTable th,
+#registrarEntradaGranel #productosTable td {
+    vertical-align: middle;
+    text-align: left;
+    border-color: var(--eg-borde);
+}
+
+#registrarEntradaGranel #productosTable thead th {
+    padding: 12px 10px;
+    background-color: var(--eg-encabezado) !important;
+    color: var(--eg-texto) !important;
+    font-weight: 600;
+}
+
+#registrarEntradaGranel #productosTable tbody td {
+    padding: 10px;
+    background-color: var(--eg-superficie) !important;
+    color: var(--eg-texto) !important;
+    box-shadow: none !important;
+}
+
+#registrarEntradaGranel #productosTable tbody tr:nth-of-type(odd) td {
+    background-color: var(--eg-fondo) !important;
+}
+
+#registrarEntradaGranel #productosTable tbody tr:hover td {
+    background-color: var(--eg-hover) !important;
+}
+
+#registrarEntradaGranel .col-producto {
+    width: 30%;
+}
+
+#registrarEntradaGranel .col-stock,
+#registrarEntradaGranel .col-cantidad {
+    width: 20%;
+}
+
+#registrarEntradaGranel .col-caducidad {
+    width: 30%;
+}
+
+#registrarEntradaGranel .nombre-producto {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+#registrarEntradaGranel .stock-producto {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* =========================================================
+   CAMPOS DE CAPTURA
+   ========================================================= */
+#registrarEntradaGranel .form-control {
+    background-color: var(--eg-input) !important;
+    color: var(--eg-texto) !important;
+    border: 1px solid var(--eg-borde) !important;
+    border-radius: 6px;
+}
+
+#registrarEntradaGranel .form-control:focus {
+    border-color: #6ea8fe !important;
+    box-shadow: 0 0 0 0.15rem rgba(13, 110, 253, 0.15);
+}
+
+#registrarEntradaGranel .form-control::placeholder {
+    color: var(--eg-secundario);
+    opacity: 0.8;
+}
+
+#registrarEntradaGranel .form-control:disabled {
+    background-color: var(--eg-fondo) !important;
+    color: var(--eg-secundario) !important;
     opacity: 0.65;
     cursor: not-allowed;
 }
 
-.texto-caducidad {
-    font-size: 0.78rem;
+#registrarEntradaGranel .cantidad-container {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
 }
 
-#resumenEntrada {
-    max-height: 400px;
-    overflow-y: auto;
-    overflow-wrap: break-word;
-}
-
-#resumenEntrada table {
+#registrarEntradaGranel .cantidad-entrada {
     width: 100%;
+    min-width: 80px;
+    min-height: 38px;
+    text-align: center;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    appearance: textfield;
+    -moz-appearance: textfield;
 }
 
-#resumenEntrada td,
-#resumenEntrada th {
-    vertical-align: middle;
-}
-
-@media (max-width: 768px) {
-    .cantidad-entrada {
-        min-width: 95px;
-    }
-
-    .caducidad-container {
-        min-width: 155px;
-    }
-
-    #resumenEntrada {
-        max-height: 300px;
-    }
-}
-
-/* Ocultar flechas del campo numérico */
-.cantidad-entrada::-webkit-inner-spin-button,
-.cantidad-entrada::-webkit-outer-spin-button {
+#registrarEntradaGranel .cantidad-entrada::-webkit-inner-spin-button,
+#registrarEntradaGranel .cantidad-entrada::-webkit-outer-spin-button {
     -webkit-appearance: none;
     margin: 0;
 }
 
-.cantidad-entrada {
-    appearance: textfield;
-    -moz-appearance: textfield;
+#registrarEntradaGranel .unidad-cantidad {
+    color: var(--eg-secundario);
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+/* =========================================================
+   CADUCIDAD
+   ========================================================= */
+#registrarEntradaGranel .caducidad-container {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 160px;
+}
+
+#registrarEntradaGranel .caducidad-container .form-check {
+    margin-bottom: 0;
+}
+
+#registrarEntradaGranel .form-check-label {
+    color: var(--eg-texto);
+    cursor: pointer;
+}
+
+#registrarEntradaGranel .form-check-input {
+    background-color: var(--eg-input);
+    border-color: var(--eg-borde);
+    cursor: pointer;
+}
+
+#registrarEntradaGranel .form-check-input:checked {
+    background-color: #0d6efd;
+    border-color: #0d6efd;
+}
+
+#registrarEntradaGranel .form-check-input:focus {
+    border-color: #6ea8fe;
+    box-shadow: 0 0 0 0.15rem rgba(13, 110, 253, 0.15);
+}
+
+#registrarEntradaGranel .fecha-caducidad {
+    width: 100%;
+    min-height: 34px;
+    font-size: 0.85rem;
+}
+
+#registrarEntradaGranel .texto-caducidad {
+    color: var(--eg-secundario) !important;
+    font-size: 0.78rem;
+}
+
+/* =========================================================
+   NOTA Y BOTÓN DE REGISTRO
+   ========================================================= */
+#registrarEntradaGranel .contenedor-nota {
+    padding-top: 8px;
+}
+
+#registrarEntradaGranel .contenedor-nota label {
+    color: var(--eg-texto);
+}
+
+#registrarEntradaGranel #nota {
+    min-height: 85px;
+    resize: vertical;
+}
+
+#registrarEntradaGranel .acciones-entrada {
+    display: flex;
+    justify-content: flex-end;
+}
+
+#registrarEntradaGranel #submitBtn {
+    min-height: 40px;
+    padding: 9px 18px;
+}
+
+/* =========================================================
+   DATATABLES - CONTROLES
+   ========================================================= */
+#registrarEntradaGranel .dt-container {
+    width: 100%;
+    min-width: 0;
+    color: var(--eg-texto);
+}
+
+#registrarEntradaGranel .dt-container .dt-layout-row {
+    margin: 14px 0;
+}
+
+#registrarEntradaGranel .dt-container .dt-layout-row:first-child {
+    margin-top: 0;
+}
+
+#registrarEntradaGranel .dt-container .dt-input {
+    min-height: 36px;
+    padding: 6px 10px;
+    background-color: var(--eg-input) !important;
+    color: var(--eg-texto) !important;
+    border: 1px solid var(--eg-borde) !important;
+    border-radius: 6px;
+    font-size: 0.875rem;
+}
+
+#registrarEntradaGranel .dt-container .dt-input:focus {
+    border-color: #6ea8fe !important;
+    outline: none;
+}
+
+#registrarEntradaGranel .dt-container .dt-input option {
+    background-color: var(--eg-input);
+    color: var(--eg-texto);
+}
+
+#registrarEntradaGranel .dt-length,
+#registrarEntradaGranel .dt-search {
+    color: var(--eg-texto);
+    font-size: 0.875rem;
+}
+
+#registrarEntradaGranel .dt-search input {
+    width: 220px;
+    max-width: 100%;
+    margin-left: 8px;
+}
+
+#registrarEntradaGranel .dt-info {
+    color: var(--eg-secundario);
+    font-size: 0.8rem;
+}
+
+/* =========================================================
+   DATATABLES - PAGINACIÓN
+   ========================================================= */
+#registrarEntradaGranel .dt-container .dt-paging .dt-paging-button {
+    min-width: 34px;
+    min-height: 34px;
+    margin: 2px;
+    padding: 6px 9px;
+    color: var(--eg-texto) !important;
+    background: var(--eg-input) !important;
+    border: 1px solid var(--eg-borde) !important;
+    border-radius: 5px;
+    box-shadow: none;
+}
+
+#registrarEntradaGranel .dt-container .dt-paging .dt-paging-button:hover:not(.disabled) {
+    background: var(--eg-hover) !important;
+    color: var(--eg-texto) !important;
+}
+
+#registrarEntradaGranel .dt-container .dt-paging .dt-paging-button.current,
+#registrarEntradaGranel .dt-container .dt-paging .dt-paging-button.current:hover {
+    background: #0d6efd !important;
+    color: #ffffff !important;
+    border-color: #0d6efd !important;
+}
+
+#registrarEntradaGranel .dt-container .dt-paging .dt-paging-button.disabled {
+    background: transparent !important;
+    color: var(--eg-secundario) !important;
+    border-color: transparent !important;
+    opacity: 0.5;
+}
+
+/* =========================================================
+   MODAL DE CONFIRMACIÓN
+   ========================================================= */
+#registrarEntradaGranel #confirmModal {
+    --bs-modal-bg: var(--eg-superficie);
+    --bs-modal-color: var(--eg-texto);
+    --bs-modal-border-color: var(--eg-borde);
+    --bs-modal-header-border-color: var(--eg-borde);
+    --bs-modal-footer-border-color: var(--eg-borde);
+}
+
+#registrarEntradaGranel #confirmModal .modal-content {
+    background-color: var(--eg-superficie) !important;
+    color: var(--eg-texto) !important;
+    border: 1px solid var(--eg-borde);
+    border-radius: 12px;
+}
+
+#registrarEntradaGranel #confirmModal .modal-header {
+    background-color: var(--eg-encabezado) !important;
+    color: var(--eg-texto) !important;
+    border-bottom: 1px solid var(--eg-borde);
+}
+
+#registrarEntradaGranel #confirmModal .modal-title {
+    color: var(--eg-texto) !important;
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
+#registrarEntradaGranel #confirmModal .modal-body {
+    background-color: var(--eg-superficie) !important;
+    color: var(--eg-texto) !important;
+    padding: 20px;
+}
+
+#registrarEntradaGranel #confirmModal .modal-footer {
+    background-color: var(--eg-encabezado) !important;
+    border-top: 1px solid var(--eg-borde);
+}
+
+#registrarEntradaGranel #confirmModal .titulo-resumen {
+    color: var(--eg-texto);
+    font-weight: 600;
+    margin-bottom: 14px;
+}
+
+html[data-bs-theme="dark"] #registrarEntradaGranel #confirmModal .btn-close {
+    filter: invert(1) grayscale(100%) brightness(200%);
+}
+
+/* =========================================================
+   MODAL - NOTA DEL RESUMEN
+   ========================================================= */
+#registrarEntradaGranel #resumenEntrada {
+    width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#registrarEntradaGranel #resumenEntrada .resumen-nota,
+#registrarEntradaGranel #resumenEntrada .bg-light {
+    padding: 14px;
+    margin-bottom: 16px;
+    background-color: var(--eg-fondo) !important;
+    color: var(--eg-texto) !important;
+    border: 1px solid var(--eg-borde);
+    border-radius: 8px;
+}
+
+#registrarEntradaGranel #resumenEntrada .resumen-nota p {
+    margin: 0;
+    white-space: pre-wrap;
+}
+
+/* =========================================================
+   MODAL - TABLA DEL RESUMEN
+   ========================================================= */
+#registrarEntradaGranel #resumenEntrada table {
+    width: 100%;
+    margin-bottom: 0;
+    font-size: 0.85rem;
+    --bs-table-bg: var(--eg-superficie);
+    --bs-table-color: var(--eg-texto);
+    --bs-table-border-color: var(--eg-borde);
+}
+
+#registrarEntradaGranel #resumenEntrada th,
+#registrarEntradaGranel #resumenEntrada td {
+    vertical-align: middle;
+    padding: 10px;
+    border-color: var(--eg-borde) !important;
+    color: var(--eg-texto) !important;
+    box-shadow: none !important;
+}
+
+#registrarEntradaGranel #resumenEntrada thead th {
+    background-color: var(--eg-encabezado) !important;
+    font-weight: 600;
+}
+
+#registrarEntradaGranel #resumenEntrada tbody td {
+    background-color: var(--eg-superficie) !important;
+}
+
+#registrarEntradaGranel #resumenEntrada tbody tr:nth-child(odd) td {
+    background-color: var(--eg-fondo) !important;
+}
+
+#registrarEntradaGranel #resumenEntrada .resumen-cantidad {
+    color: #198754 !important;
+    font-weight: 700;
+}
+
+html[data-bs-theme="dark"] #registrarEntradaGranel #resumenEntrada .resumen-cantidad {
+    color: #75d6a0 !important;
+}
+
+/* =========================================================
+   TABLETS
+   ========================================================= */
+@media (min-width: 768px) and (max-width: 1199.98px) {
+    #registrarEntradaGranel .custom-card {
+        padding: 14px;
+    }
+    #registrarEntradaGranel #productosTable {
+        font-size: 0.8rem;
+    }
+    #registrarEntradaGranel #productosTable thead th {
+        padding: 9px 7px;
+    }
+    #registrarEntradaGranel #productosTable tbody td {
+        padding: 8px 7px;
+    }
+    #registrarEntradaGranel .col-producto {
+        width: 28%;
+    }
+    #registrarEntradaGranel .col-stock {
+        width: 18%;
+    }
+    #registrarEntradaGranel .col-cantidad {
+        width: 22%;
+    }
+    #registrarEntradaGranel .col-caducidad {
+        width: 32%;
+    }
+    #registrarEntradaGranel .cantidad-entrada {
+        min-width: 65px;
+        min-height: 36px;
+        font-size: 0.85rem;
+    }
+    #registrarEntradaGranel .caducidad-container {
+        min-width: 135px;
+        gap: 4px;
+    }
+    #registrarEntradaGranel .fecha-caducidad {
+        font-size: 0.8rem;
+    }
+    #registrarEntradaGranel .dt-search input {
+        width: 170px;
+    }
+}
+
+/* =========================================================
+   CELULARES - ENCABEZADO Y CONTENEDOR
+   ========================================================= */
+@media (max-width: 767.98px) {
+    #registrarEntradaGranel .section-title {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+    }
+    #registrarEntradaGranel .separador-titulo {
+        display: none;
+    }
+    #registrarEntradaGranel .section-title .text-secondary {
+        font-size: 0.95rem;
+    }
+    #registrarEntradaGranel .custom-card {
+        padding: 10px;
+        margin-top: 16px !important;
+    }
+    #registrarEntradaGranel .table-responsive {
+        overflow: visible;
+    }
+
+    /* =====================================================
+       CELULARES - TARJETAS DE PRODUCTOS
+       ===================================================== */
+    #registrarEntradaGranel #productosTable,
+    #registrarEntradaGranel #productosTable tbody {
+        display: block;
+        width: 100% !important;
+        border: none;
+    }
+    #registrarEntradaGranel #productosTable thead,
+    #registrarEntradaGranel #productosTable colgroup {
+        display: none;
+    }
+    #registrarEntradaGranel #productosTable tbody tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 12px;
+        padding: 14px;
+        background-color: var(--eg-fondo);
+        border: 1px solid var(--eg-borde);
+        border-radius: 10px;
+    }
+    #registrarEntradaGranel #productosTable tbody td {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        justify-content: flex-start;
+        gap: 6px;
+        width: auto !important;
+        min-width: 0;
+        padding: 0;
+        border: none !important;
+        background: transparent !important;
+        box-shadow: none !important;
+    }
+    #registrarEntradaGranel #productosTable tbody td[data-label]::before {
+        content: attr(data-label);
+        color: var(--eg-secundario);
+        font-size: 0.75rem;
+        font-weight: 500;
+    }
+    #registrarEntradaGranel #productosTable tbody .col-producto {
+        grid-column: 1 / -1;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--eg-borde) !important;
+    }
+    #registrarEntradaGranel .nombre-producto {
+        font-size: 1rem;
+        font-weight: 700;
+    }
+    #registrarEntradaGranel .stock-producto {
+        min-height: 42px;
+        font-size: 0.95rem;
+    }
+    #registrarEntradaGranel .cantidad-container {
+        gap: 5px;
+    }
+    #registrarEntradaGranel .cantidad-entrada {
+        min-width: 0;
+        min-height: 42px;
+        font-size: 16px;
+    }
+    #registrarEntradaGranel .unidad-cantidad {
+        font-size: 0.75rem;
+    }
+    #registrarEntradaGranel #productosTable tbody .col-caducidad {
+        grid-column: 1 / -1;
+        padding-top: 10px;
+        border-top: 1px solid var(--eg-borde) !important;
+    }
+    #registrarEntradaGranel .caducidad-container {
+        min-width: 0;
+        gap: 7px;
+    }
+    #registrarEntradaGranel .fecha-caducidad {
+        min-height: 40px;
+        font-size: 16px;
+    }
+    #registrarEntradaGranel .form-check-input {
+        width: 1.15rem;
+        height: 1.15rem;
+    }
+    #registrarEntradaGranel .form-check-label {
+        font-size: 0.85rem;
+    }
+    #registrarEntradaGranel .texto-caducidad {
+        font-size: 0.75rem;
+    }
+    #registrarEntradaGranel #productosTable td.dt-empty {
+        grid-column: 1 / -1;
+        padding: 12px;
+        text-align: center;
+    }
+
+    /* =====================================================
+       CELULARES - NOTA Y REGISTRO
+       ===================================================== */
+    #registrarEntradaGranel #nota {
+        font-size: 16px;
+    }
+    #registrarEntradaGranel .acciones-entrada {
+        display: block;
+    }
+    #registrarEntradaGranel #submitBtn {
+        width: 100%;
+        min-height: 46px;
+    }
+
+    /* =====================================================
+       CELULARES - DATATABLES
+       ===================================================== */
+    #registrarEntradaGranel .dt-container .dt-layout-row {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+        margin: 12px 0;
+    }
+    #registrarEntradaGranel .dt-container .dt-layout-cell {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        padding: 0;
+        margin: 0;
+        text-align: left;
+    }
+    #registrarEntradaGranel .dt-length {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    #registrarEntradaGranel .dt-length select {
+        min-height: 40px;
+        margin: 0;
+    }
+    #registrarEntradaGranel .dt-search {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+    }
+    #registrarEntradaGranel .dt-search label {
+        flex-shrink: 0;
+    }
+    #registrarEntradaGranel .dt-search input {
+        flex: 1;
+        width: 100%;
+        min-width: 0;
+        min-height: 40px;
+        margin: 0;
+        font-size: 16px;
+    }
+    #registrarEntradaGranel .dt-info,
+    #registrarEntradaGranel .dt-paging {
+        text-align: center;
+    }
+    #registrarEntradaGranel .dt-paging nav {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 4px;
+    }
+
+    /* =====================================================
+       CELULARES - MODAL DE CONFIRMACIÓN
+       ===================================================== */
+    #registrarEntradaGranel #confirmModal .modal-dialog {
+        margin: 10px;
+    }
+    #registrarEntradaGranel #confirmModal .modal-header {
+        padding: 14px;
+    }
+    #registrarEntradaGranel #confirmModal .modal-title {
+        font-size: 1rem;
+    }
+    #registrarEntradaGranel #confirmModal .modal-body {
+        padding: 12px;
+    }
+    #registrarEntradaGranel #confirmModal .modal-footer {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        padding: 12px;
+    }
+    #registrarEntradaGranel #confirmModal .modal-footer .btn {
+        width: 100%;
+        min-height: 44px;
+        margin: 0;
+        font-size: 0.85rem;
+    }
+    #registrarEntradaGranel #resumenEntrada .table-responsive {
+        overflow-x: auto;
+    }
+    #registrarEntradaGranel #resumenEntrada table {
+        font-size: 0.75rem;
+    }
+    #registrarEntradaGranel #resumenEntrada th,
+    #registrarEntradaGranel #resumenEntrada td {
+        padding: 7px 5px;
+    }
+    #registrarEntradaGranel #resumenEntrada .resumen-nota {
+        padding: 10px;
+        font-size: 0.85rem;
+    }
+}
+
+/* =========================================================
+   CELULARES PEQUEÑOS
+   ========================================================= */
+@media (max-width: 359.98px) {
+    #registrarEntradaGranel .custom-card {
+        padding: 8px;
+    }
+    #registrarEntradaGranel #productosTable tbody tr {
+        padding: 10px;
+        gap: 8px;
+    }
+    #registrarEntradaGranel #confirmModal .modal-footer {
+        grid-template-columns: 1fr;
+    }
 }

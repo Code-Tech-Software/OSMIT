@@ -53,9 +53,9 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'OSMIT.middleware.RegistroActividadMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-
 ]
 
 ROOT_URLCONF = 'OSMIT.urls'
@@ -187,3 +187,42 @@ GITHUB_UPDATE_TOKEN = os.getenv("GITHUB_UPDATE_TOKEN", "")
 GITHUB_UPDATE_OWNER = os.getenv("GITHUB_UPDATE_OWNER", "")
 GITHUB_UPDATE_REPO = os.getenv("GITHUB_UPDATE_REPO", "")
 GITHUB_UPDATE_CHANNEL = os.getenv("GITHUB_UPDATE_CHANNEL", "stable")
+
+
+# ==========================================================
+# SISTEMA DE LOGS OSMIT
+# ==========================================================
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+
+    "formatters": {
+        "osmit": {
+            "format": "[{asctime}] [{levelname}] [{name}] {message}",
+            "style": "{",
+            "datefmt": "%Y-%m-%d %H:%M:%S",
+        },
+    },
+
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "osmit",
+            "stream": "ext://sys.stdout",
+        },
+    },
+
+    "loggers": {
+        "osmit": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "django.request": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+    },
+}

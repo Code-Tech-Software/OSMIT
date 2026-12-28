@@ -1,0 +1,506 @@
+/* =========================================================
+   VARIABLES Y COLORES
+   ========================================================= */
+#listaPedidosProduccion {
+    --lp-superficie: #ffffff;
+    --lp-fondo: #f8f9fa;
+    --lp-encabezado: #f1f3f5;
+    --lp-borde: #dee2e6;
+    --lp-texto: #212529;
+    --lp-secundario: #6c757d;
+    --lp-input: #ffffff;
+    --lp-hover: #eef1f4;
+    --lp-cantidad: #198754;
+    color: var(--lp-texto);
+}
+
+html[data-bs-theme="dark"] #listaPedidosProduccion {
+    --lp-superficie: #17181f;
+    --lp-fondo: #232631;
+    --lp-encabezado: #292c36;
+    --lp-borde: #343741;
+    --lp-texto: #e9ecef;
+    --lp-secundario: #adb5bd;
+    --lp-input: #242933;
+    --lp-hover: #2d303b;
+    --lp-cantidad: #75b798;
+}
+
+/* =========================================================
+   TARJETAS
+   ========================================================= */
+#listaPedidosProduccion .custom-card {
+    background-color: var(--lp-superficie);
+    border: 1px solid var(--lp-borde);
+    color: var(--lp-texto);
+    border-radius: 10px;
+    padding: 20px;
+}
+
+#listaPedidosProduccion .section-title {
+    margin-bottom: 15px;
+}
+
+#listaPedidosProduccion .separador-titulo {
+    color: var(--lp-secundario);
+}
+
+/* =========================================================
+   FILTROS DE FECHA
+   ========================================================= */
+#listaPedidosProduccion .tarjeta-filtros {
+    padding: 16px 20px;
+}
+
+#listaPedidosProduccion .filtros-pedidos {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+#listaPedidosProduccion .campo-fecha {
+    flex: 0 1 220px;
+    width: 220px;
+    max-width: 100%;
+    min-width: 0;
+}
+
+#listaPedidosProduccion .campo-fecha .form-label {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--lp-texto);
+    font-size: 0.9rem;
+}
+
+#listaPedidosProduccion #fecha {
+    width: 100%;
+    min-width: 0;
+    height: 38px;
+    background-color: var(--lp-input);
+    border: 1px solid var(--lp-borde);
+    color: var(--lp-texto);
+}
+
+#listaPedidosProduccion .acciones-filtro {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 8px;
+}
+
+#listaPedidosProduccion .acciones-filtro .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 38px;
+    white-space: nowrap;
+}
+
+html[data-bs-theme="dark"] #listaPedidosProduccion #fecha {
+    color-scheme: dark;
+}
+
+/* =========================================================
+   ENCABEZADO DEL LISTADO
+   ========================================================= */
+#listaPedidosProduccion .encabezado-pedidos {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+#listaPedidosProduccion .titulo-pedidos {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--lp-texto);
+    margin-bottom: 4px;
+}
+
+#listaPedidosProduccion .fecha-consultada {
+    font-size: 0.85rem;
+    color: var(--lp-secundario);
+}
+
+#listaPedidosProduccion .contador-pedidos {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background-color: var(--lp-fondo);
+    border: 1px solid var(--lp-borde);
+    border-radius: 6px;
+    color: var(--lp-texto);
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+
+/* =========================================================
+   TABLA DE PEDIDOS
+   ========================================================= */
+#listaPedidosProduccion #pedidosTable {
+    width: 100% !important;
+    table-layout: fixed;
+    margin-bottom: 0;
+    border-color: var(--lp-borde);
+}
+
+#listaPedidosProduccion .table {
+    --bs-table-color: var(--lp-texto);
+    --bs-table-bg: var(--lp-superficie);
+    --bs-table-border-color: var(--lp-borde);
+    --bs-table-striped-bg: var(--lp-fondo);
+    --bs-table-striped-color: var(--lp-texto);
+    --bs-table-hover-bg: var(--lp-hover);
+    --bs-table-hover-color: var(--lp-texto);
+    color: var(--lp-texto);
+}
+
+#listaPedidosProduccion .table thead th {
+    background-color: var(--lp-encabezado);
+    color: var(--lp-texto);
+    border-color: var(--lp-borde);
+    font-weight: 600;
+    vertical-align: middle;
+}
+
+#listaPedidosProduccion .table tbody td {
+    border-color: var(--lp-borde);
+    vertical-align: middle;
+}
+
+#listaPedidosProduccion #pedidosTable th,
+#listaPedidosProduccion #pedidosTable td {
+    padding: 10px 12px;
+}
+
+#listaPedidosProduccion #pedidosTable tbody tr:hover td {
+    background-color: var(--lp-hover);
+}
+
+#listaPedidosProduccion .col-id {
+    width: 10%;
+}
+
+#listaPedidosProduccion .col-hora {
+    width: 20%;
+    white-space: nowrap;
+}
+
+#listaPedidosProduccion .col-usuario {
+    width: 35%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#listaPedidosProduccion .col-estado {
+    width: 20%;
+}
+
+#listaPedidosProduccion .col-acciones {
+    width: 15%;
+}
+
+#listaPedidosProduccion .badge {
+    font-size: 0.78rem;
+    padding: 6px 9px;
+    font-weight: 500;
+}
+
+#listaPedidosProduccion .btn-detalle {
+    min-width: 36px;
+    min-height: 32px;
+}
+
+/* =========================================================
+   DATATABLES
+   ========================================================= */
+#listaPedidosProduccion .dt-container {
+    color: var(--lp-texto);
+}
+
+#listaPedidosProduccion .dt-container .dt-search input,
+#listaPedidosProduccion .dt-container .dt-length select {
+    background-color: var(--lp-input);
+    border: 1px solid var(--lp-borde);
+    color: var(--lp-texto);
+    border-radius: 6px;
+}
+
+#listaPedidosProduccion .dt-container .dt-info {
+    color: var(--lp-secundario);
+    font-size: 0.85rem;
+}
+
+#listaPedidosProduccion .dt-container .dt-paging .dt-paging-button {
+    color: var(--lp-texto) !important;
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: 5px;
+}
+
+#listaPedidosProduccion .dt-container .dt-paging .dt-paging-button.current {
+    background: var(--lp-fondo) !important;
+    border-color: var(--lp-borde) !important;
+    color: var(--lp-texto) !important;
+}
+
+#listaPedidosProduccion .dt-container .dt-paging .dt-paging-button:not(.disabled):hover {
+    background: var(--lp-hover) !important;
+    border-color: var(--lp-borde) !important;
+    color: var(--lp-texto) !important;
+}
+
+#listaPedidosProduccion .dt-container .dt-paging .dt-paging-button.disabled {
+    color: var(--lp-secundario) !important;
+    opacity: 0.5;
+}
+
+/* =========================================================
+   MODALES DE DETALLES
+   ========================================================= */
+#listaPedidosProduccion .modal-content {
+    background-color: var(--lp-superficie);
+    color: var(--lp-texto);
+    border: 1px solid var(--lp-borde);
+    border-radius: 10px;
+}
+
+#listaPedidosProduccion .modal-header,
+#listaPedidosProduccion .modal-footer {
+    border-color: var(--lp-borde);
+}
+
+#listaPedidosProduccion .modal-title {
+    font-size: 1.15rem;
+    font-weight: 600;
+}
+
+#listaPedidosProduccion .informacion-modal {
+    min-width: 0;
+}
+
+#listaPedidosProduccion .fecha-pedido-modal {
+    font-size: 0.85rem;
+    color: var(--lp-secundario);
+    margin-top: 5px;
+}
+
+#listaPedidosProduccion .nota-pedido {
+    background-color: var(--lp-fondo);
+    border: 1px solid var(--lp-borde);
+    border-radius: 6px;
+    padding: 12px;
+    overflow-wrap: anywhere;
+}
+
+#listaPedidosProduccion .tabla-detalles {
+    margin-bottom: 0;
+}
+
+#listaPedidosProduccion .tabla-detalles th,
+#listaPedidosProduccion .tabla-detalles td {
+    padding: 10px;
+}
+
+#listaPedidosProduccion .nombre-producto {
+    font-weight: 500;
+    color: var(--lp-texto);
+}
+
+#listaPedidosProduccion .stock-producto {
+    color: var(--lp-secundario);
+    font-size: 0.8rem;
+}
+
+#listaPedidosProduccion .cantidad-pedido {
+    color: var(--lp-cantidad);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* =========================================================
+   RESPONSIVE - TABLET
+   ========================================================= */
+@media (min-width: 768px) and (max-width: 1199.98px) {
+    #listaPedidosProduccion .custom-card {
+        padding: 15px;
+    }
+
+    #listaPedidosProduccion .campo-fecha {
+        flex-basis: 200px;
+        width: 200px;
+    }
+
+    #listaPedidosProduccion #pedidosTable {
+        font-size: 0.85rem;
+    }
+
+    #listaPedidosProduccion #pedidosTable th,
+    #listaPedidosProduccion #pedidosTable td {
+        padding: 8px;
+    }
+
+    #listaPedidosProduccion .badge {
+        font-size: 0.72rem;
+    }
+}
+
+/* =========================================================
+   RESPONSIVE - CELULAR
+   ========================================================= */
+@media (max-width: 767.98px) {
+    #listaPedidosProduccion .custom-card {
+        padding: 12px;
+        border-radius: 8px;
+    }
+
+    #listaPedidosProduccion .section-title {
+        font-size: 0.95rem;
+    }
+
+    #listaPedidosProduccion .acciones-superiores .btn {
+        width: 100%;
+    }
+
+    #listaPedidosProduccion .filtros-pedidos {
+        gap: 8px;
+    }
+
+    #listaPedidosProduccion .campo-fecha {
+        flex: 1 1 140px;
+        width: auto;
+    }
+
+    #listaPedidosProduccion .acciones-filtro {
+        flex: 0 0 auto;
+        gap: 6px;
+    }
+
+    #listaPedidosProduccion .acciones-filtro .btn {
+        font-size: 0.8rem;
+        padding: 6px 8px;
+    }
+
+    #listaPedidosProduccion .campo-fecha .form-label {
+        font-size: 0.8rem;
+    }
+
+    #listaPedidosProduccion #fecha {
+        font-size: 0.85rem;
+        padding: 6px 8px;
+    }
+
+    #listaPedidosProduccion .titulo-pedidos {
+        font-size: 0.95rem;
+    }
+
+    #listaPedidosProduccion .fecha-consultada {
+        font-size: 0.75rem;
+    }
+
+    #listaPedidosProduccion .contador-pedidos {
+        font-size: 0.75rem;
+        padding: 6px 8px;
+    }
+
+    #listaPedidosProduccion #pedidosTable {
+        font-size: 0.75rem;
+        min-width: 420px;
+    }
+
+    #listaPedidosProduccion #pedidosTable th,
+    #listaPedidosProduccion #pedidosTable td {
+        padding: 7px 5px;
+    }
+
+    #listaPedidosProduccion .col-id {
+        width: 10%;
+    }
+
+    #listaPedidosProduccion .col-hora {
+        width: 20%;
+    }
+
+    #listaPedidosProduccion .col-usuario {
+        width: 32%;
+    }
+
+    #listaPedidosProduccion .col-estado {
+        width: 23%;
+    }
+
+    #listaPedidosProduccion .col-acciones {
+        width: 15%;
+    }
+
+    #listaPedidosProduccion .badge {
+        font-size: 0.65rem;
+        padding: 5px 6px;
+    }
+
+    #listaPedidosProduccion .btn-detalle {
+        min-width: 30px;
+        min-height: 28px;
+        padding: 4px 6px;
+    }
+
+    #listaPedidosProduccion .dt-container .dt-search,
+    #listaPedidosProduccion .dt-container .dt-length {
+        text-align: left;
+        font-size: 0.8rem;
+    }
+
+    #listaPedidosProduccion .dt-container .dt-search input {
+        width: 100%;
+        margin-left: 0;
+        margin-top: 5px;
+    }
+
+    #listaPedidosProduccion .dt-container .dt-info {
+        font-size: 0.75rem;
+        text-align: center;
+    }
+
+    #listaPedidosProduccion .dt-container .dt-paging {
+        font-size: 0.75rem;
+        text-align: center;
+    }
+
+    #listaPedidosProduccion .modal-title {
+        font-size: 1rem;
+    }
+
+    #listaPedidosProduccion .modal-body {
+        padding: 12px;
+    }
+
+    #listaPedidosProduccion .tabla-detalles {
+        font-size: 0.8rem;
+    }
+
+    #listaPedidosProduccion .stock-producto {
+        font-size: 0.7rem;
+    }
+}
+
+/* =========================================================
+   RESPONSIVE - CELULARES PEQUEÑOS
+   ========================================================= */
+@media (max-width: 380px) {
+    #listaPedidosProduccion .campo-fecha {
+        flex: 1 1 100%;
+    }
+
+    #listaPedidosProduccion .acciones-filtro {
+        width: 100%;
+    }
+
+    #listaPedidosProduccion .acciones-filtro .btn {
+        flex: 1;
+    }
+}

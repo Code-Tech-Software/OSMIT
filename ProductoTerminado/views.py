@@ -3,6 +3,7 @@ import csv
 import datetime
 import decimal
 import io
+import logging
 import re
 from collections import defaultdict
 from datetime import datetime, timedelta
@@ -65,6 +66,8 @@ from .models import (
     ProductoVariacion, Ruta, SalidaPTerminado
 )
 
+
+logger_pt = logging.getLogger("osmit.producto_terminado")
 
 
 @login_required
@@ -447,6 +450,8 @@ def registrar_entrada(request):
         - Cada entrada conserva el usuario, fecha y nota.
         - Los productos especiales se gestionan por separado.
         - Si no existen cantidades válidas, no se registra la entrada.
+        - Los movimientos exitosos se registran en los logs después
+          de confirmar la transacción.
     """
     # =========================================================
     # PRESENTACIONES NORMALES
@@ -458,7 +463,6 @@ def registrar_entrada(request):
             "500g", "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
         ]
     )
-    # Yeos 200 Yeos gnd Kiosko
 
     # =========================================================
     # PRODUCTOS NORMALES
@@ -491,6 +495,9 @@ def registrar_entrada(request):
 
     if request.method == 'POST':
         form = EntradaForm(request.POST)
+        usuario_id = request.user.pk
+        nombre_usuario = request.user.get_username()
+
         if form.is_valid():
             nota = form.cleaned_data.get('nota', '')
             detalles_validos = []
@@ -504,6 +511,10 @@ def registrar_entrada(request):
                             variacion = ProductoVariacion.objects.get(id=variacion_id)
                             detalles_validos.append((variacion, cantidad))
                     except (ValueError, TypeError, ProductoVariacion.DoesNotExist):
+                        logger_pt.warning(
+                            "Acción=ENTRADA_CANTIDAD_OMITIDA | Usuario=%s | ID=%s | Campo=%r | Motivo=DATO_INVALIDO_O_VARIACION_INEXISTENTE",
+                            nombre_usuario, usuario_id, key
+                        )
                         continue
 
             if detalles_validos:
@@ -512,19 +523,60 @@ def registrar_entrada(request):
                         entrada = EntradaPTerminado.objects.create(
                             fecha_entrada=timezone.now(), usuario=request.user, nota=nota
                         )
+                        detalles_log = []
+
                         for variacion, cantidad in detalles_validos:
+                            stock_anterior = variacion.stock
+
                             DetalleEntradaPTerminado.objects.create(
                                 entrada_p_terminado=entrada, producto_variacion=variacion, cantidad=cantidad
                             )
                             variacion.stock += cantidad
                             variacion.save()
 
+                            detalles_log.append((
+                                variacion.pk, cantidad, stock_anterior, variacion.stock
+                            ))
+
+                        entrada_id = entrada.pk
+                        total_variaciones = len(detalles_log)
+                        total_cantidad = sum(detalle[1] for detalle in detalles_log)
+
+                        # Registrar únicamente después de confirmar la transacción.
+                        def registrar_logs_entrada():
+                            logger_pt.info(
+                                "Acción=REGISTRAR_ENTRADA | Usuario=%s | ID=%s | Entrada_ID=%s | Variaciones=%s | Cantidad_total=%s",
+                                nombre_usuario, usuario_id, entrada_id, total_variaciones, total_cantidad
+                            )
+
+                            for variacion_id, cantidad, stock_anterior, stock_nuevo in detalles_log:
+                                logger_pt.info(
+                                    "Acción=DETALLE_ENTRADA | Usuario=%s | ID=%s | Entrada_ID=%s | Variacion_ID=%s | Cantidad=%s | Stock_anterior=%s | Stock_nuevo=%s",
+                                    nombre_usuario, usuario_id, entrada_id, variacion_id, cantidad, stock_anterior, stock_nuevo
+                                )
+
+                        transaction.on_commit(registrar_logs_entrada, robust=True)
+
                     messages.success(request, 'Entrada registrada correctamente.')
                     return redirect('registrar_entradaPT')
+
                 except Exception as e:
+                    logger_pt.exception(
+                        "Acción=REGISTRAR_ENTRADA_ERROR | Usuario=%s | ID=%s | Variaciones=%s",
+                        nombre_usuario, usuario_id, len(detalles_validos)
+                    )
                     messages.error(request, f'Error al registrar la entrada: {str(e)}')
             else:
+                logger_pt.warning(
+                    "Acción=REGISTRAR_ENTRADA_RECHAZADA | Usuario=%s | ID=%s | Motivo=SIN_CANTIDADES_VALIDAS",
+                    nombre_usuario, usuario_id
+                )
                 messages.error(request, 'Debe ingresar al menos una cantidad mayor a 0.')
+        else:
+            logger_pt.warning(
+                "Acción=REGISTRAR_ENTRADA_RECHAZADA | Usuario=%s | ID=%s | Motivo=FORMULARIO_INVALIDO | Campos_invalidos=%s",
+                nombre_usuario, usuario_id, list(form.errors.keys())
+            )
     else:
         form = EntradaForm()
 
@@ -797,8 +849,9 @@ def registrar_salida(request):
         - Las salidas inmediatas actualizan la minibodega.
         - Las salidas pendientes no modifican la minibodega.
         - Todas las salidas descuentan el stock de Producto Terminado.
-        - No modifica el estado de apertura o cierre de la minibodega.
+        - No modifica el estado de apertura o cierre de la minibodega existente.
         - Los detalles conservan el precio unitario de cada variación.
+        - Los logs de éxito se generan después de confirmar la transacción.
     """
     # =========================================================
     # PRODUCTOS NORMALES
@@ -815,14 +868,16 @@ def registrar_salida(request):
     presentaciones_qs = PresentacionProductoTerminado.objects.filter(
         estado=True,
         nombre__in=[
-                    "Minis", "Chico", "Mediano", "Grande", "125g", "250g",
-                    "500g", "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
-                ]
+            "Minis", "Chico", "Mediano", "Grande", "125g", "250g",
+            "500g", "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
+        ]
     )
+
     orden_deseado = [
         "Chico", "Mediano", "Grande", "250g", "500g", "1kg",
         "Grande 150g", "Grande 140g", "Minis", "Kiosko"
     ]
+
     presentaciones = list(presentaciones_qs)
     presentaciones.sort(key=lambda p: orden_deseado.index(str(p)) if str(p) in orden_deseado else 99)
 
@@ -847,15 +902,20 @@ def registrar_salida(request):
 
     if request.method == 'POST':
         form = SalidaForm(request.POST, requerir_modo_aplicacion=True)
+        usuario_id = request.user.pk
+        nombre_usuario = request.user.get_username()
 
         if form.is_valid():
             ruta = form.cleaned_data.get('ruta')
             destino = form.cleaned_data.get('destino')
             nota = form.cleaned_data.get('nota', '')
             modo_aplicacion = form.cleaned_data.get('modo_aplicacion')
+            ruta_id = ruta.pk if ruta and destino == 'opcion1' else None
 
             # 1. Validar que la ruta sea obligatoria cuando corresponda
             if destino == 'opcion1' and not ruta:
+                logger_pt.warning("Acción=REGISTRAR_SALIDA_RECHAZADA | Usuario=%s | ID=%s | Motivo=RUTA_NO_SELECCIONADA",
+                                  nombre_usuario, usuario_id)
                 messages.error(request, 'Debes seleccionar una Ruta específica cuando el destino es "Ruta".')
             else:
                 try:
@@ -877,18 +937,34 @@ def registrar_salida(request):
                                             errores_stock.append(
                                                 f"{variacion.producto.nombre} ({variacion.presentacion}): Solicitado {cantidad}, Disponible {variacion.stock}"
                                             )
+                                            logger_pt.warning(
+                                                "Acción=SALIDA_STOCK_INSUFICIENTE | Usuario=%s | ID=%s | Ruta_ID=%s | Variacion_ID=%s | Solicitado=%s | Disponible=%s",
+                                                nombre_usuario, usuario_id, ruta_id, variacion_id, cantidad, variacion.stock
+                                            )
                                         else:
                                             detalles_validos.append((variacion, cantidad))
 
                                 except (ValueError, TypeError, ProductoVariacion.DoesNotExist):
+                                    logger_pt.warning(
+                                        "Acción=SALIDA_CANTIDAD_OMITIDA | Usuario=%s | ID=%s | Campo=%r | Motivo=DATO_INVALIDO_O_VARIACION_INEXISTENTE",
+                                        nombre_usuario, usuario_id, key
+                                    )
                                     continue
 
                         # Procesar errores o continuar
                         if errores_stock:
+                            logger_pt.warning(
+                                "Acción=REGISTRAR_SALIDA_RECHAZADA | Usuario=%s | ID=%s | Destino=%s | Ruta_ID=%s | Motivo=STOCK_INSUFICIENTE | Variaciones_afectadas=%s",
+                                nombre_usuario, usuario_id, destino, ruta_id, len(errores_stock)
+                            )
                             for error in errores_stock:
                                 messages.error(request, f'Stock insuficiente - {error}')
 
                         elif not detalles_validos:
+                            logger_pt.warning(
+                                "Acción=REGISTRAR_SALIDA_RECHAZADA | Usuario=%s | ID=%s | Destino=%s | Ruta_ID=%s | Motivo=SIN_CANTIDADES_VALIDAS",
+                                nombre_usuario, usuario_id, destino, ruta_id
+                            )
                             messages.error(request, 'Debe ingresar al menos una cantidad mayor a 0.')
 
                         else:
@@ -919,6 +995,7 @@ def registrar_salida(request):
                             # 5. Obtener o crear la minibodega únicamente
                             # cuando la salida se aplica inmediatamente
                             minibodega = None
+                            minibodega_creada = False
 
                             if destino == 'opcion1' and ruta and estado_aplicacion == "aplicada":
                                 hoy = timezone.localdate(fecha_actual)
@@ -930,6 +1007,7 @@ def registrar_salida(request):
                                         'vehiculo': ruta.vehiculo, 'estado': True
                                     }
                                 )
+                                minibodega_creada = created
 
                                 if not created:
                                     if minibodega.usuario != ruta.usuario or minibodega.vehiculo != ruta.vehiculo:
@@ -937,9 +1015,14 @@ def registrar_salida(request):
                                         minibodega.vehiculo = ruta.vehiculo
                                         minibodega.save()
 
+                            detalles_log_pt = []
+                            detalles_log_mb = []
+
                             # 6. Registrar los detalles y descontar el stock
                             # de Producto Terminado en todos los casos
                             for variacion, cantidad in detalles_validos:
+                                stock_anterior = variacion.stock
+
                                 DetalleSalidaPTerminado.objects.create(
                                     salida_p_terminado=salida, producto_variacion=variacion,
                                     cantidad=cantidad, precio_unitario=variacion.precio
@@ -947,6 +1030,10 @@ def registrar_salida(request):
 
                                 variacion.stock -= cantidad
                                 variacion.save()
+
+                                detalles_log_pt.append((
+                                    variacion.pk, cantidad, stock_anterior, variacion.stock
+                                ))
 
                                 # 7. Actualizar la minibodega únicamente
                                 # si la salida se aplica inmediatamente
@@ -959,9 +1046,55 @@ def registrar_salida(request):
                                         }
                                     )
 
+                                    mb_actual_anterior = mb_detalle.cantidad_actual
+                                    mb_inicial_anterior = mb_detalle.cantidad_inicial
+
                                     mb_detalle.cantidad_actual += cantidad
                                     mb_detalle.cantidad_inicial = mb_detalle.cantidad_actual
                                     mb_detalle.save()
+
+                                    detalles_log_mb.append((
+                                        variacion.pk, cantidad,
+                                        mb_actual_anterior, mb_detalle.cantidad_actual,
+                                        mb_inicial_anterior, mb_detalle.cantidad_inicial
+                                    ))
+
+                            # =========================================================
+                            # LOGS DE LA SALIDA
+                            # =========================================================
+                            salida_id = salida.pk
+                            minibodega_id = minibodega.pk if minibodega else None
+                            total_variaciones = len(detalles_log_pt)
+                            total_cantidad = sum(detalle[1] for detalle in detalles_log_pt)
+
+                            def registrar_logs_salida():
+                                logger_pt.info(
+                                    "Acción=REGISTRAR_SALIDA | Usuario=%s | ID=%s | Salida_ID=%s | Destino=%s | Ruta_ID=%s | Estado_aplicacion=%s | Variaciones=%s | Cantidad_total=%s | MiniBodega_ID=%s",
+                                    nombre_usuario, usuario_id, salida_id, destino, ruta_id,
+                                    estado_aplicacion, total_variaciones, total_cantidad, minibodega_id
+                                )
+
+                                for variacion_id, cantidad, stock_anterior, stock_nuevo in detalles_log_pt:
+                                    logger_pt.info(
+                                        "Acción=DETALLE_SALIDA | Usuario=%s | ID=%s | Salida_ID=%s | Variacion_ID=%s | Cantidad=%s | Stock_anterior=%s | Stock_nuevo=%s",
+                                        nombre_usuario, usuario_id, salida_id, variacion_id, cantidad, stock_anterior, stock_nuevo
+                                    )
+
+                                if minibodega_creada:
+                                    logger_pt.info(
+                                        "Acción=MINIBODEGA_CREADA_POR_SALIDA | Usuario=%s | ID=%s | Salida_ID=%s | Ruta_ID=%s | MiniBodega_ID=%s",
+                                        nombre_usuario, usuario_id, salida_id, ruta_id, minibodega_id
+                                    )
+
+                                for variacion_id, cantidad, actual_anterior, actual_nueva, inicial_anterior, inicial_nueva in detalles_log_mb:
+                                    logger_pt.info(
+                                        "Acción=DETALLE_SALIDA_MINIBODEGA | Usuario=%s | ID=%s | Salida_ID=%s | Ruta_ID=%s | MiniBodega_ID=%s | Variacion_ID=%s | Cantidad=%s | Actual_anterior=%s | Actual_nueva=%s | Inicial_anterior=%s | Inicial_nueva=%s",
+                                        nombre_usuario, usuario_id, salida_id, ruta_id, minibodega_id,
+                                        variacion_id, cantidad, actual_anterior, actual_nueva, inicial_anterior, inicial_nueva
+                                    )
+
+                            # Registrar únicamente después de confirmar la transacción.
+                            transaction.on_commit(registrar_logs_salida, robust=True)
 
                             # 8. Mostrar mensaje según el estado de aplicación
                             if estado_aplicacion == "pendiente":
@@ -975,9 +1108,17 @@ def registrar_salida(request):
                             return redirect('registrar_salidaPT')
 
                 except Exception as e:
+                    logger_pt.exception(
+                        "Acción=REGISTRAR_SALIDA_ERROR | Usuario=%s | ID=%s | Destino=%s | Ruta_ID=%s | Modo_aplicacion=%s",
+                        nombre_usuario, usuario_id, destino, ruta_id, modo_aplicacion
+                    )
                     messages.error(request, f'Error crítico al registrar la salida: {str(e)}')
 
         else:
+            logger_pt.warning(
+                "Acción=REGISTRAR_SALIDA_RECHAZADA | Usuario=%s | ID=%s | Motivo=FORMULARIO_INVALIDO | Campos_invalidos=%s",
+                nombre_usuario, usuario_id, list(form.errors.keys())
+            )
             messages.error(request, 'Por favor, corrige los errores en el formulario.')
 
     else:
@@ -1025,11 +1166,20 @@ def registrar_salida(request):
     else:
         productos_matriz.sort(key=lambda item: item['producto'].nombre)
 
+    # =========================================================
+    # REVISIÓN OBLIGATORIA DE LA SALIDA
+    # =========================================================
+    requiere_revision_obligatoria = (
+        not request.user.is_superuser
+        and getattr(request.user.rol, 'nombre', '') == "Producto Terminado"
+    )
+
     return render(request, 'ProductoTerminado/salidas/registrar_salida.html', {
         'form': form,
         'presentaciones': presentaciones,
         'productos_matriz': productos_matriz,
-        'usar_orden_personalizado': usar_orden_personalizado
+        'usar_orden_personalizado': usar_orden_personalizado,
+        'requiere_revision_obligatoria': requiere_revision_obligatoria
     })
 
 ##Hacer asicnrono el stock en las salidas
@@ -1424,234 +1574,324 @@ def corregir_detalle_entrada(request, detalle_id):
         - Utiliza transacciones atómicas y bloqueos select_for_update.
         - Si la nueva variación ya existe en la entrada, combina
           las cantidades en un mismo detalle.
+        - Los logs de éxito se generan después de confirmar la transacción.
     """
-    with transaction.atomic():
-        detalle = get_object_or_404(
-            DetalleEntradaPTerminado.objects.select_for_update().select_related(
-                "entrada_p_terminado", "producto_variacion",
-                "producto_variacion__producto", "producto_variacion__presentacion"
-            ),
-            id=detalle_id
+    usuario_id = request.user.pk
+    nombre_usuario = request.user.get_username()
+    entrada_id = None
+    tipo = request.POST.get("tipo_correccion")
+
+    def registrar_rechazo(motivo):
+        logger_pt.warning(
+            "Acción=CORREGIR_ENTRADA_RECHAZADA | Usuario=%s | ID=%s | Entrada_ID=%s | Detalle_ID=%s | Tipo=%r | Motivo=%s",
+            nombre_usuario, usuario_id, entrada_id, detalle_id, tipo, motivo
         )
-        entrada = detalle.entrada_p_terminado
 
-        # =========================================================
-        # SOLO SE PUEDEN CORREGIR ENTRADAS DEL DÍA ACTUAL
-        # =========================================================
-        if entrada.fecha_entrada.date() != timezone.localdate():
-            messages.error(request, "Solo se pueden corregir entradas del día actual.")
-            return redirect("detalle_entrada", entrada_id=entrada.id)
-
-        tipo = request.POST.get("tipo_correccion")
-
-        # =========================================================
-        # DETERMINAR CATÁLOGO DE LA ENTRADA
-        # =========================================================
-        prefijos_especiales = ["ML ", "Y ", "YML ", "YV ", "JP ", "N "]
-        prefijo_especial = None
-
-        detalles_entrada = DetalleEntradaPTerminado.objects.select_related(
-            "producto_variacion__producto", "producto_variacion__presentacion"
-        ).filter(entrada_p_terminado=entrada)
-
-        for detalle_entrada in detalles_entrada:
-            nombre_producto = detalle_entrada.producto_variacion.producto.nombre
-            prefijo_especial = next(
-                (prefijo for prefijo in prefijos_especiales if nombre_producto.startswith(prefijo)),
-                None
+    try:
+        with transaction.atomic():
+            detalle = get_object_or_404(
+                DetalleEntradaPTerminado.objects.select_for_update().select_related(
+                    "entrada_p_terminado", "producto_variacion",
+                    "producto_variacion__producto", "producto_variacion__presentacion"
+                ),
+                id=detalle_id
             )
-            if prefijo_especial:
-                break
+            entrada = detalle.entrada_p_terminado
+            entrada_id = entrada.pk
 
-        # =========================================================
-        # PRESENTACIONES PERMITIDAS
-        # =========================================================
-        presentaciones_normales = [
-            "Minis", "Chico", "Mediano", "Grande", "250g", "500g",
-            "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
-        ]
-
-        presentaciones_especiales = {
-            "ML ": ["250g", "230g", "60g", "50g", "150g", "40g"],
-            "Y ": ["200g", "180g", "150g", "120g", "60g", "220g", "250g", "100g", "700g", "650g"],
-            "YML ": ["20g", "70g", "80g", "60g", "65g", "100g", "50g", "45g", "40g", "200g", "150g", "180g", "220g", "500g"],
-            "YV ": ["200g", "180g", "150g", "220g", "60g", "100g", "250g", "700g", "650g"],
-            "JP ": ["750g", "250g", "150g"],
-            "N ": ["620g", "600g"]
-        }
-
-        # =========================================================
-        # PRODUCTO INCORRECTO
-        # =========================================================
-        if tipo == "producto":
-            producto_nuevo_id = request.POST.get("producto_nuevo_id")
-
-            if not producto_nuevo_id:
-                messages.error(request, "Debe seleccionar el producto y presentación correctos.")
+            # =========================================================
+            # SOLO SE PUEDEN CORREGIR ENTRADAS DEL DÍA ACTUAL
+            # =========================================================
+            if entrada.fecha_entrada.date() != timezone.localdate():
+                registrar_rechazo("ENTRADA_DE_OTRO_DIA")
+                messages.error(request, "Solo se pueden corregir entradas del día actual.")
                 return redirect("detalle_entrada", entrada_id=entrada.id)
 
-            try:
-                producto_nuevo_id = int(producto_nuevo_id)
-            except (ValueError, TypeError):
-                messages.error(request, "La variación seleccionada no es válida.")
-                return redirect("detalle_entrada", entrada_id=entrada.id)
+            # =========================================================
+            # DETERMINAR CATÁLOGO DE LA ENTRADA
+            # =========================================================
+            prefijos_especiales = ["ML ", "Y ", "YML ", "YV ", "JP ", "N "]
+            prefijo_especial = None
 
-            # =====================================================
-            # OBTENER LA NUEVA VARIACIÓN
-            # =====================================================
-            producto_nuevo = get_object_or_404(
-                ProductoVariacion.objects.select_for_update().select_related("producto", "presentacion"),
-                id=producto_nuevo_id, producto__estado=True, presentacion__estado=True
-            )
+            detalles_entrada = DetalleEntradaPTerminado.objects.select_related(
+                "producto_variacion__producto", "producto_variacion__presentacion"
+            ).filter(entrada_p_terminado=entrada)
 
-            # =====================================================
-            # NO PUEDE SER LA MISMA VARIACIÓN
-            # =====================================================
-            if producto_nuevo.id == detalle.producto_variacion_id:
-                messages.error(request, "El producto y presentación seleccionados son los mismos actuales.")
-                return redirect("detalle_entrada", entrada_id=entrada.id)
+            for detalle_entrada in detalles_entrada:
+                nombre_producto = detalle_entrada.producto_variacion.producto.nombre
+                prefijo_especial = next(
+                    (prefijo for prefijo in prefijos_especiales if nombre_producto.startswith(prefijo)),
+                    None
+                )
+                if prefijo_especial:
+                    break
 
-            # =====================================================
-            # VALIDAR QUE PERTENEZCA AL CATÁLOGO DE LA ENTRADA
-            # =====================================================
-            nombre_producto_nuevo = producto_nuevo.producto.nombre
-            nombre_presentacion_nueva = producto_nuevo.presentacion.nombre
+            # =========================================================
+            # PRESENTACIONES PERMITIDAS
+            # =========================================================
+            presentaciones_normales = [
+                "Minis", "Chico", "Mediano", "Grande", "250g", "500g",
+                "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
+            ]
 
-            if prefijo_especial:
-                # La entrada es especial: debe pertenecer al mismo catálogo.
-                if not nombre_producto_nuevo.startswith(prefijo_especial):
-                    messages.error(request, "El producto seleccionado no pertenece al tipo de entrada.")
+            presentaciones_especiales = {
+                "ML ": ["250g", "230g", "60g", "50g", "150g", "40g"],
+                "Y ": ["200g", "180g", "150g", "120g", "60g", "220g", "250g", "100g", "700g", "650g"],
+                "YML ": ["20g", "70g", "80g", "60g", "65g", "100g", "50g", "45g", "40g", "200g", "150g", "180g", "220g", "500g"],
+                "YV ": ["200g", "180g", "150g", "220g", "60g", "100g", "250g", "700g", "650g"],
+                "JP ": ["750g", "250g", "150g"],
+                "N ": ["620g", "600g"]
+            }
+
+            # =========================================================
+            # PRODUCTO INCORRECTO
+            # =========================================================
+            if tipo == "producto":
+                producto_nuevo_id = request.POST.get("producto_nuevo_id")
+
+                if not producto_nuevo_id:
+                    registrar_rechazo("VARIACION_NO_SELECCIONADA")
+                    messages.error(request, "Debe seleccionar el producto y presentación correctos.")
                     return redirect("detalle_entrada", entrada_id=entrada.id)
 
-                if nombre_presentacion_nueva not in presentaciones_especiales[prefijo_especial]:
-                    messages.error(request, "La presentación seleccionada no pertenece al tipo de entrada.")
-                    return redirect("detalle_entrada", entrada_id=entrada.id)
-            else:
-                # La entrada es normal: no puede cambiarse a un producto especial.
-                if any(nombre_producto_nuevo.startswith(p) for p in prefijos_especiales):
-                    messages.error(request, "No se puede seleccionar un producto especial en una entrada normal.")
+                try:
+                    producto_nuevo_id = int(producto_nuevo_id)
+                except (ValueError, TypeError):
+                    registrar_rechazo("VARIACION_INVALIDA")
+                    messages.error(request, "La variación seleccionada no es válida.")
                     return redirect("detalle_entrada", entrada_id=entrada.id)
 
-                if nombre_presentacion_nueva not in presentaciones_normales:
-                    messages.error(request, "La presentación seleccionada no pertenece al catálogo normal.")
+                # =====================================================
+                # OBTENER LA NUEVA VARIACIÓN
+                # =====================================================
+                producto_nuevo = get_object_or_404(
+                    ProductoVariacion.objects.select_for_update().select_related("producto", "presentacion"),
+                    id=producto_nuevo_id, producto__estado=True, presentacion__estado=True
+                )
+
+                # =====================================================
+                # NO PUEDE SER LA MISMA VARIACIÓN
+                # =====================================================
+                if producto_nuevo.id == detalle.producto_variacion_id:
+                    registrar_rechazo("MISMA_VARIACION")
+                    messages.error(request, "El producto y presentación seleccionados son los mismos actuales.")
                     return redirect("detalle_entrada", entrada_id=entrada.id)
 
-            # =====================================================
-            # PRODUCTO ANTERIOR
-            # =====================================================
-            producto_anterior = ProductoVariacion.objects.select_for_update().get(
-                id=detalle.producto_variacion_id
-            )
-            cantidad = detalle.cantidad
+                # =====================================================
+                # VALIDAR QUE PERTENEZCA AL CATÁLOGO DE LA ENTRADA
+                # =====================================================
+                nombre_producto_nuevo = producto_nuevo.producto.nombre
+                nombre_presentacion_nueva = producto_nuevo.presentacion.nombre
 
-            # =====================================================
-            # VERIFICAR SI YA EXISTE LA NUEVA VARIACIÓN
-            # EN LA MISMA ENTRADA
-            # =====================================================
-            detalle_existente = DetalleEntradaPTerminado.objects.select_for_update().filter(
-                entrada_p_terminado=entrada, producto_variacion=producto_nuevo
-            ).exclude(id=detalle.id).first()
+                if prefijo_especial:
+                    # La entrada es especial: debe pertenecer al mismo catálogo.
+                    if not nombre_producto_nuevo.startswith(prefijo_especial):
+                        registrar_rechazo("PRODUCTO_FUERA_DEL_CATALOGO_ESPECIAL")
+                        messages.error(request, "El producto seleccionado no pertenece al tipo de entrada.")
+                        return redirect("detalle_entrada", entrada_id=entrada.id)
 
-            # =====================================================
-            # AJUSTAR STOCK
-            # =====================================================
-            # Descontar la cantidad del producto anterior.
-            producto_anterior.stock -= cantidad
-            producto_anterior.save(update_fields=["stock"])
+                    if nombre_presentacion_nueva not in presentaciones_especiales[prefijo_especial]:
+                        registrar_rechazo("PRESENTACION_FUERA_DEL_CATALOGO_ESPECIAL")
+                        messages.error(request, "La presentación seleccionada no pertenece al tipo de entrada.")
+                        return redirect("detalle_entrada", entrada_id=entrada.id)
+                else:
+                    # La entrada es normal: no puede cambiarse a un producto especial.
+                    if any(nombre_producto_nuevo.startswith(p) for p in prefijos_especiales):
+                        registrar_rechazo("PRODUCTO_ESPECIAL_EN_ENTRADA_NORMAL")
+                        messages.error(request, "No se puede seleccionar un producto especial en una entrada normal.")
+                        return redirect("detalle_entrada", entrada_id=entrada.id)
 
-            # Agregar la cantidad al producto correcto.
-            producto_nuevo.stock += cantidad
-            producto_nuevo.save(update_fields=["stock"])
+                    if nombre_presentacion_nueva not in presentaciones_normales:
+                        registrar_rechazo("PRESENTACION_FUERA_DEL_CATALOGO_NORMAL")
+                        messages.error(request, "La presentación seleccionada no pertenece al catálogo normal.")
+                        return redirect("detalle_entrada", entrada_id=entrada.id)
 
-            # =====================================================
-            # SI YA EXISTE LA VARIACIÓN, COMBINAR CANTIDADES
-            # =====================================================
-            if detalle_existente:
-                detalle_existente.cantidad += cantidad
-                detalle_existente.save(update_fields=["cantidad"])
+                # =====================================================
+                # PRODUCTO ANTERIOR
+                # =====================================================
+                producto_anterior = ProductoVariacion.objects.select_for_update().get(
+                    id=detalle.producto_variacion_id
+                )
+                cantidad = detalle.cantidad
+
+                # =====================================================
+                # VERIFICAR SI YA EXISTE LA NUEVA VARIACIÓN
+                # EN LA MISMA ENTRADA
+                # =====================================================
+                detalle_existente = DetalleEntradaPTerminado.objects.select_for_update().filter(
+                    entrada_p_terminado=entrada, producto_variacion=producto_nuevo
+                ).exclude(id=detalle.id).first()
+
+                # =====================================================
+                # AJUSTAR STOCK
+                # =====================================================
+                stock_producto_anterior_antes = producto_anterior.stock
+                stock_producto_nuevo_antes = producto_nuevo.stock
+
+                # Descontar la cantidad del producto anterior.
+                producto_anterior.stock -= cantidad
+                producto_anterior.save(update_fields=["stock"])
+
+                # Agregar la cantidad al producto correcto.
+                producto_nuevo.stock += cantidad
+                producto_nuevo.save(update_fields=["stock"])
+
+                # =====================================================
+                # SI YA EXISTE LA VARIACIÓN, COMBINAR CANTIDADES
+                # =====================================================
+                cantidades_combinadas = detalle_existente is not None
+
+                if detalle_existente:
+                    detalle_existente.cantidad += cantidad
+                    detalle_existente.save(update_fields=["cantidad"])
+                    detalle.delete()
+                    detalle_corregido = detalle_existente
+                    cantidad_nueva = detalle_existente.cantidad
+                else:
+                    # No existe otro detalle: simplemente cambiar la variación.
+                    detalle.producto_variacion = producto_nuevo
+                    detalle.save(update_fields=["producto_variacion"])
+                    detalle_corregido = detalle
+                    cantidad_nueva = cantidad
+
+                # =====================================================
+                # REGISTRAR CORRECCIÓN
+                # =====================================================
+                correccion = CorreccionPTerminado.objects.create(
+                    entrada=entrada, detalle_entrada=detalle_corregido,
+                    tipo_correccion="producto", producto_anterior=producto_anterior,
+                    producto_nuevo=producto_nuevo, cantidad_anterior=cantidad,
+                    cantidad_nueva=cantidad_nueva, usuario=request.user
+                )
+
+                datos_log = (
+                    nombre_usuario, usuario_id, entrada_id, detalle_id,
+                    detalle_corregido.pk, correccion.pk,
+                    producto_anterior.pk, producto_nuevo.pk,
+                    cantidad, cantidad_nueva, cantidades_combinadas,
+                    stock_producto_anterior_antes, producto_anterior.stock,
+                    stock_producto_nuevo_antes, producto_nuevo.stock
+                )
+
+                transaction.on_commit(
+                    lambda datos=datos_log: logger_pt.info(
+                        "Acción=CORREGIR_ENTRADA_PRODUCTO | Usuario=%s | ID=%s | Entrada_ID=%s | Detalle_original_ID=%s | Detalle_resultante_ID=%s | Correccion_ID=%s | Variacion_anterior_ID=%s | Variacion_nueva_ID=%s | Cantidad_transferida=%s | Cantidad_detalle_resultante=%s | Cantidades_combinadas=%s | Stock_variacion_anterior_antes=%s | Stock_variacion_anterior_despues=%s | Stock_variacion_nueva_antes=%s | Stock_variacion_nueva_despues=%s",
+                        *datos
+                    ),
+                    robust=True
+                )
+
+                messages.success(request, "Producto y presentación corregidos correctamente.")
+
+            # =========================================================
+            # CANTIDAD INCORRECTA
+            # =========================================================
+            elif tipo == "cantidad":
+                try:
+                    cantidad_nueva = Decimal(request.POST.get("cantidad_nueva"))
+                    if cantidad_nueva <= 0:
+                        raise ValueError
+                except (TypeError, ValueError, InvalidOperation):
+                    registrar_rechazo("CANTIDAD_INVALIDA")
+                    messages.error(request, "La cantidad indicada no es válida.")
+                    return redirect("detalle_entrada", entrada_id=entrada.id)
+
+                cantidad_anterior = detalle.cantidad
+                diferencia = cantidad_nueva - cantidad_anterior
+                producto = ProductoVariacion.objects.select_for_update().get(
+                    id=detalle.producto_variacion_id
+                )
+
+                stock_anterior = producto.stock
+
+                # Ajustar únicamente la diferencia en el inventario.
+                producto.stock += diferencia
+                producto.save(update_fields=["stock"])
+
+                detalle.cantidad = cantidad_nueva
+                detalle.save(update_fields=["cantidad"])
+
+                # Registrar corrección de cantidad.
+                correccion = CorreccionPTerminado.objects.create(
+                    entrada=entrada, detalle_entrada=detalle,
+                    tipo_correccion="cantidad", producto_anterior=producto,
+                    producto_nuevo=producto, cantidad_anterior=cantidad_anterior,
+                    cantidad_nueva=cantidad_nueva, usuario=request.user
+                )
+
+                datos_log = (
+                    nombre_usuario, usuario_id, entrada_id, detalle_id,
+                    correccion.pk, producto.pk, cantidad_anterior,
+                    cantidad_nueva, diferencia, stock_anterior, producto.stock
+                )
+
+                transaction.on_commit(
+                    lambda datos=datos_log: logger_pt.info(
+                        "Acción=CORREGIR_ENTRADA_CANTIDAD | Usuario=%s | ID=%s | Entrada_ID=%s | Detalle_ID=%s | Correccion_ID=%s | Variacion_ID=%s | Cantidad_anterior=%s | Cantidad_nueva=%s | Diferencia=%s | Stock_anterior=%s | Stock_nuevo=%s",
+                        *datos
+                    ),
+                    robust=True
+                )
+
+                messages.success(request, "Cantidad corregida correctamente.")
+
+            # =========================================================
+            # ELIMINAR PRODUCTO
+            # =========================================================
+            elif tipo == "eliminar":
+                producto = ProductoVariacion.objects.select_for_update().get(
+                    id=detalle.producto_variacion_id
+                )
+                cantidad_anterior = detalle.cantidad
+                stock_anterior = producto.stock
+
+                # Revertir completamente la cantidad agregada por la entrada.
+                producto.stock -= cantidad_anterior
+                producto.save(update_fields=["stock"])
+
+                # Registrar corrección antes de eliminar el detalle.
+                correccion = CorreccionPTerminado.objects.create(
+                    entrada=entrada, detalle_entrada=None,
+                    tipo_correccion="eliminar", producto_anterior=producto,
+                    producto_nuevo=None, cantidad_anterior=cantidad_anterior,
+                    cantidad_nueva=Decimal("0.00"), usuario=request.user
+                )
+
                 detalle.delete()
-                detalle_corregido = detalle_existente
-                cantidad_nueva = detalle_existente.cantidad
+
+                datos_log = (
+                    nombre_usuario, usuario_id, entrada_id, detalle_id,
+                    correccion.pk, producto.pk, cantidad_anterior,
+                    stock_anterior, producto.stock
+                )
+
+                transaction.on_commit(
+                    lambda datos=datos_log: logger_pt.info(
+                        "Acción=CORREGIR_ENTRADA_ELIMINAR | Usuario=%s | ID=%s | Entrada_ID=%s | Detalle_eliminado_ID=%s | Correccion_ID=%s | Variacion_ID=%s | Cantidad_eliminada=%s | Stock_anterior=%s | Stock_nuevo=%s",
+                        *datos
+                    ),
+                    robust=True
+                )
+
+                messages.success(request, "Producto eliminado de la entrada correctamente.")
+
+            # =========================================================
+            # TIPO NO VÁLIDO
+            # =========================================================
             else:
-                # No existe otro detalle: simplemente cambiar la variación.
-                detalle.producto_variacion = producto_nuevo
-                detalle.save(update_fields=["producto_variacion"])
-                detalle_corregido = detalle
-                cantidad_nueva = cantidad
+                registrar_rechazo("TIPO_CORRECCION_INVALIDO")
+                messages.error(request, "Tipo de corrección no válido.")
 
-            # =====================================================
-            # REGISTRAR CORRECCIÓN
-            # =====================================================
-            CorreccionPTerminado.objects.create(
-                entrada=entrada, detalle_entrada=detalle_corregido,
-                tipo_correccion="producto", producto_anterior=producto_anterior,
-                producto_nuevo=producto_nuevo, cantidad_anterior=cantidad,
-                cantidad_nueva=cantidad_nueva, usuario=request.user
-            )
-            messages.success(request, "Producto y presentación corregidos correctamente.")
+    except Http404:
+        registrar_rechazo("DETALLE_O_VARIACION_NO_ENCONTRADA")
+        raise
 
-        # =========================================================
-        # CANTIDAD INCORRECTA
-        # =========================================================
-        elif tipo == "cantidad":
-            try:
-                cantidad_nueva = Decimal(request.POST.get("cantidad_nueva"))
-                if cantidad_nueva <= 0:
-                    raise ValueError
-            except (TypeError, ValueError, InvalidOperation):
-                messages.error(request, "La cantidad indicada no es válida.")
-                return redirect("detalle_entrada", entrada_id=entrada.id)
-
-            cantidad_anterior = detalle.cantidad
-            diferencia = cantidad_nueva - cantidad_anterior
-            producto = ProductoVariacion.objects.select_for_update().get(
-                id=detalle.producto_variacion_id
-            )
-
-            # Ajustar únicamente la diferencia en el inventario.
-            producto.stock += diferencia
-            producto.save(update_fields=["stock"])
-
-            detalle.cantidad = cantidad_nueva
-            detalle.save(update_fields=["cantidad"])
-
-            # Registrar corrección de cantidad.
-            CorreccionPTerminado.objects.create(
-                entrada=entrada, detalle_entrada=detalle,
-                tipo_correccion="cantidad", producto_anterior=producto,
-                producto_nuevo=producto, cantidad_anterior=cantidad_anterior,
-                cantidad_nueva=cantidad_nueva, usuario=request.user
-            )
-            messages.success(request, "Cantidad corregida correctamente.")
-
-        # =========================================================
-        # ELIMINAR PRODUCTO
-        # =========================================================
-        elif tipo == "eliminar":
-            producto = ProductoVariacion.objects.select_for_update().get(
-                id=detalle.producto_variacion_id
-            )
-            cantidad_anterior = detalle.cantidad
-
-            # Revertir completamente la cantidad agregada por la entrada.
-            producto.stock -= cantidad_anterior
-            producto.save(update_fields=["stock"])
-
-            # Registrar corrección antes de eliminar el detalle.
-            CorreccionPTerminado.objects.create(
-                entrada=entrada, detalle_entrada=None,
-                tipo_correccion="eliminar", producto_anterior=producto,
-                producto_nuevo=None, cantidad_anterior=cantidad_anterior,
-                cantidad_nueva=Decimal("0.00"), usuario=request.user
-            )
-            detalle.delete()
-            messages.success(request, "Producto eliminado de la entrada correctamente.")
-
-        # =========================================================
-        # TIPO NO VÁLIDO
-        # =========================================================
-        else:
-            messages.error(request, "Tipo de corrección no válido.")
+    except Exception:
+        logger_pt.exception(
+            "Acción=CORREGIR_ENTRADA_ERROR | Usuario=%s | ID=%s | Entrada_ID=%s | Detalle_ID=%s | Tipo=%r",
+            nombre_usuario, usuario_id, entrada_id, detalle_id, tipo
+        )
+        raise
 
     return redirect("detalle_entrada", entrada_id=entrada.id)
 
@@ -1697,95 +1937,159 @@ def agregar_producto_entrada(request, entrada_id):
           de corrección 'agregar' y el usuario responsable.
         - Si ocurre un error de validación, no realiza cambios
           en las existencias ni en los detalles de la entrada.
+        - Los logs de éxito se generan después de confirmar la transacción.
     """
-    with transaction.atomic():
-        entrada = get_object_or_404(EntradaPTerminado.objects.select_for_update(), id=entrada_id)
-        if timezone.localtime(entrada.fecha_entrada).date() != timezone.localdate():
-            messages.error(request, "Solo se pueden agregar productos a entradas del día actual.")
-            return redirect("detalle_entrada", entrada_id=entrada.id)
+    usuario_id = request.user.pk
+    nombre_usuario = request.user.get_username()
+    variacion_id = None
 
-        try:
-            variacion_id = int(request.POST.get("producto_variacion_id"))
-            cantidad = Decimal(request.POST.get("cantidad"))
-        except (TypeError, ValueError, InvalidOperation):
-            messages.error(request, "El producto o la cantidad indicada no es válido.")
-            return redirect("detalle_entrada", entrada_id=entrada.id)
-
-        if not cantidad.is_finite() or cantidad <= 0 or cantidad.as_tuple().exponent < -2:
-            messages.error(request, "La cantidad debe ser mayor que cero y tener máximo dos decimales.")
-            return redirect("detalle_entrada", entrada_id=entrada.id)
-
-        variacion = ProductoVariacion.objects.select_for_update().select_related(
-            "producto", "presentacion"
-        ).filter(id=variacion_id, producto__estado=True, presentacion__estado=True).first()
-
-        if not variacion:
-            messages.error(request, "El producto seleccionado no existe o está inactivo.")
-            return redirect("detalle_entrada", entrada_id=entrada.id)
-
-        prefijos_especiales = ["ML ", "Y ", "YML ", "YV ", "JP ", "N "]
-        presentaciones_normales = [
-            "Minis", "Chico", "Mediano", "Grande", "250g", "500g",
-            "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
-        ]
-        presentaciones_especiales = {
-            "ML ": ["250g", "230g", "60g", "50g", "150g", "40g"],
-            "Y ": ["200g", "180g", "150g", "120g", "60g", "220g", "250g", "100g", "700g", "650g"],
-            "YML ": ["20g", "70g", "80g", "60g", "65g", "100g", "50g", "45g", "40g", "200g", "150g", "180g", "220g", "500g"],
-            "YV ": ["200g", "180g", "150g", "220g", "60g", "100g", "250g", "700g", "650g"],
-            "JP ": ["750g", "250g", "150g"],
-            "N ": ["620g", "600g"]
-        }
-
-        detalles = DetalleEntradaPTerminado.objects.select_related(
-            "producto_variacion__producto"
-        ).filter(entrada_p_terminado=entrada)
-
-        primer_detalle = detalles.first()
-        if not primer_detalle:
-            messages.error(request, "No se puede determinar el catálogo de una entrada sin productos.")
-            return redirect("detalle_entrada", entrada_id=entrada.id)
-
-        prefijo_entrada = next(
-            (p for p in prefijos_especiales if primer_detalle.producto_variacion.producto.nombre.startswith(p)), None
-        )
-        nombre_producto = variacion.producto.nombre
-        nombre_presentacion = variacion.presentacion.nombre
-
-        if prefijo_entrada:
-            if not nombre_producto.startswith(prefijo_entrada):
-                messages.error(request, "El producto seleccionado no pertenece al tipo de entrada.")
-                return redirect("detalle_entrada", entrada_id=entrada.id)
-            if nombre_presentacion not in presentaciones_especiales[prefijo_entrada]:
-                messages.error(request, "La presentación seleccionada no pertenece al tipo de entrada.")
-                return redirect("detalle_entrada", entrada_id=entrada.id)
-        else:
-            if any(nombre_producto.startswith(p) for p in prefijos_especiales):
-                messages.error(request, "No se puede agregar un producto especial a una entrada normal.")
-                return redirect("detalle_entrada", entrada_id=entrada.id)
-            if nombre_presentacion not in presentaciones_normales:
-                messages.error(request, "La presentación seleccionada no pertenece al catálogo normal.")
-                return redirect("detalle_entrada", entrada_id=entrada.id)
-
-        if detalles.filter(producto_variacion=variacion).exists():
-            messages.error(request, "Este producto y presentación ya están registrados en la entrada.")
-            return redirect("detalle_entrada", entrada_id=entrada.id)
-
-        variacion.stock += cantidad
-        variacion.save(update_fields=["stock"])
-
-        detalle = DetalleEntradaPTerminado.objects.create(
-            entrada_p_terminado=entrada, producto_variacion=variacion, cantidad=cantidad
+    def registrar_rechazo(motivo):
+        logger_pt.warning(
+            "Acción=AGREGAR_PRODUCTO_ENTRADA_RECHAZADO | Usuario=%s | ID=%s | Entrada_ID=%s | Variacion_ID=%s | Motivo=%s",
+            nombre_usuario, usuario_id, entrada_id, variacion_id, motivo
         )
 
-        CorreccionPTerminado.objects.create(
-            entrada=entrada, detalle_entrada=detalle, tipo_correccion="agregar",
-            producto_nuevo=variacion, cantidad_nueva=cantidad, usuario=request.user
+    try:
+        with transaction.atomic():
+            entrada = get_object_or_404(EntradaPTerminado.objects.select_for_update(), id=entrada_id)
+
+            if timezone.localtime(entrada.fecha_entrada).date() != timezone.localdate():
+                registrar_rechazo("ENTRADA_DE_OTRO_DIA")
+                messages.error(request, "Solo se pueden agregar productos a entradas del día actual.")
+                return redirect("detalle_entrada", entrada_id=entrada.id)
+
+            try:
+                variacion_id = int(request.POST.get("producto_variacion_id"))
+                cantidad = Decimal(request.POST.get("cantidad"))
+            except (TypeError, ValueError, InvalidOperation):
+                registrar_rechazo("PRODUCTO_O_CANTIDAD_INVALIDA")
+                messages.error(request, "El producto o la cantidad indicada no es válido.")
+                return redirect("detalle_entrada", entrada_id=entrada.id)
+
+            if not cantidad.is_finite() or cantidad <= 0 or cantidad.as_tuple().exponent < -2:
+                registrar_rechazo("CANTIDAD_INVALIDA")
+                messages.error(request, "La cantidad debe ser mayor que cero y tener máximo dos decimales.")
+                return redirect("detalle_entrada", entrada_id=entrada.id)
+
+            variacion = ProductoVariacion.objects.select_for_update().select_related(
+                "producto", "presentacion"
+            ).filter(id=variacion_id, producto__estado=True, presentacion__estado=True).first()
+
+            if not variacion:
+                registrar_rechazo("VARIACION_INEXISTENTE_O_INACTIVA")
+                messages.error(request, "El producto seleccionado no existe o está inactivo.")
+                return redirect("detalle_entrada", entrada_id=entrada.id)
+
+            prefijos_especiales = ["ML ", "Y ", "YML ", "YV ", "JP ", "N "]
+            presentaciones_normales = [
+                "Minis", "Chico", "Mediano", "Grande", "250g", "500g",
+                "1kg", "Grande 150g", "Grande 140g", "Pieza", "Kiosko"
+            ]
+            presentaciones_especiales = {
+                "ML ": ["250g", "230g", "60g", "50g", "150g", "40g"],
+                "Y ": ["200g", "180g", "150g", "120g", "60g", "220g", "250g", "100g", "700g", "650g"],
+                "YML ": ["20g", "70g", "80g", "60g", "65g", "100g", "50g", "45g", "40g", "200g", "150g", "180g", "220g", "500g"],
+                "YV ": ["200g", "180g", "150g", "220g", "60g", "100g", "250g", "700g", "650g"],
+                "JP ": ["750g", "250g", "150g"],
+                "N ": ["620g", "600g"]
+            }
+
+            detalles = DetalleEntradaPTerminado.objects.select_related(
+                "producto_variacion__producto"
+            ).filter(entrada_p_terminado=entrada)
+
+            primer_detalle = detalles.first()
+            if not primer_detalle:
+                registrar_rechazo("ENTRADA_SIN_PRODUCTOS")
+                messages.error(request, "No se puede determinar el catálogo de una entrada sin productos.")
+                return redirect("detalle_entrada", entrada_id=entrada.id)
+
+            prefijo_entrada = next(
+                (p for p in prefijos_especiales if primer_detalle.producto_variacion.producto.nombre.startswith(p)), None
+            )
+            nombre_producto = variacion.producto.nombre
+            nombre_presentacion = variacion.presentacion.nombre
+
+            if prefijo_entrada:
+                if not nombre_producto.startswith(prefijo_entrada):
+                    registrar_rechazo("PRODUCTO_FUERA_DEL_CATALOGO_ESPECIAL")
+                    messages.error(request, "El producto seleccionado no pertenece al tipo de entrada.")
+                    return redirect("detalle_entrada", entrada_id=entrada.id)
+
+                if nombre_presentacion not in presentaciones_especiales[prefijo_entrada]:
+                    registrar_rechazo("PRESENTACION_FUERA_DEL_CATALOGO_ESPECIAL")
+                    messages.error(request, "La presentación seleccionada no pertenece al tipo de entrada.")
+                    return redirect("detalle_entrada", entrada_id=entrada.id)
+            else:
+                if any(nombre_producto.startswith(p) for p in prefijos_especiales):
+                    registrar_rechazo("PRODUCTO_ESPECIAL_EN_ENTRADA_NORMAL")
+                    messages.error(request, "No se puede agregar un producto especial a una entrada normal.")
+                    return redirect("detalle_entrada", entrada_id=entrada.id)
+
+                if nombre_presentacion not in presentaciones_normales:
+                    registrar_rechazo("PRESENTACION_FUERA_DEL_CATALOGO_NORMAL")
+                    messages.error(request, "La presentación seleccionada no pertenece al catálogo normal.")
+                    return redirect("detalle_entrada", entrada_id=entrada.id)
+
+            if detalles.filter(producto_variacion=variacion).exists():
+                registrar_rechazo("VARIACION_YA_REGISTRADA")
+                messages.error(request, "Este producto y presentación ya están registrados en la entrada.")
+                return redirect("detalle_entrada", entrada_id=entrada.id)
+
+            # =========================================================
+            # ACTUALIZAR STOCK
+            # =========================================================
+            stock_anterior = variacion.stock
+
+            variacion.stock += cantidad
+            variacion.save(update_fields=["stock"])
+
+            # =========================================================
+            # CREAR DETALLE DE ENTRADA
+            # =========================================================
+            detalle = DetalleEntradaPTerminado.objects.create(
+                entrada_p_terminado=entrada, producto_variacion=variacion, cantidad=cantidad
+            )
+
+            # =========================================================
+            # REGISTRAR CORRECCIÓN
+            # =========================================================
+            correccion = CorreccionPTerminado.objects.create(
+                entrada=entrada, detalle_entrada=detalle, tipo_correccion="agregar",
+                producto_nuevo=variacion, cantidad_nueva=cantidad, usuario=request.user
+            )
+
+            # =========================================================
+            # REGISTRAR LOG DESPUÉS DE CONFIRMAR LA TRANSACCIÓN
+            # =========================================================
+            datos_log = (
+                nombre_usuario, usuario_id, entrada.pk, detalle.pk,
+                correccion.pk, variacion.pk, cantidad,
+                stock_anterior, variacion.stock
+            )
+
+            transaction.on_commit(
+                lambda datos=datos_log: logger_pt.info(
+                    "Acción=AGREGAR_PRODUCTO_ENTRADA | Usuario=%s | ID=%s | Entrada_ID=%s | Detalle_ID=%s | Correccion_ID=%s | Variacion_ID=%s | Cantidad_agregada=%s | Stock_anterior=%s | Stock_nuevo=%s",
+                    *datos
+                ),
+                robust=True
+            )
+
+            messages.success(request, "Producto agregado correctamente a la entrada.")
+
+    except Http404:
+        registrar_rechazo("ENTRADA_NO_ENCONTRADA")
+        raise
+
+    except Exception:
+        logger_pt.exception(
+            "Acción=AGREGAR_PRODUCTO_ENTRADA_ERROR | Usuario=%s | ID=%s | Entrada_ID=%s | Variacion_ID=%s",
+            nombre_usuario, usuario_id, entrada_id, variacion_id
         )
-        messages.success(request, "Producto agregado correctamente a la entrada.")
+        raise
 
     return redirect("detalle_entrada", entrada_id=entrada_id)
-
 
 
 @login_required
@@ -1840,7 +2144,84 @@ def corregir_detalle_salida(request, detalle_id):
         - Las salidas pendientes no modifican la minibodega.
         - Las salidas a ruta aplicadas modifican ambos inventarios.
         - Conserva el historial mediante CorreccionPTerminado.
+        - Los logs de éxito se generan después de confirmar la transacción.
     """
+    usuario_id = request.user.pk
+    nombre_usuario = request.user.get_username()
+    tipo_correccion = request.POST.get("tipo_correccion")
+    salida_id = None
+    ruta_id = None
+    destino = None
+    estado_aplicacion = None
+    variacion_anterior_id = None
+    minibodega = None
+
+    movimientos_pt = []
+    movimientos_mb = []
+
+    # =========================================================
+    # FUNCIONES AUXILIARES PARA LOGS
+    # =========================================================
+    def registrar_rechazo(motivo):
+        logger_pt.warning(
+            "Acción=CORREGIR_SALIDA_RECHAZADA | Usuario=%s | ID=%s | Salida_ID=%s | Detalle_ID=%s | Ruta_ID=%s | Estado_aplicacion=%s | Variacion_ID=%s | Tipo=%r | Motivo=%s",
+            nombre_usuario, usuario_id, salida_id, detalle_id, ruta_id,
+            estado_aplicacion, variacion_anterior_id, tipo_correccion, motivo
+        )
+
+    def registrar_movimiento_pt(variacion, stock_anterior):
+        movimientos_pt.append((
+            variacion.pk, stock_anterior, variacion.stock,
+            variacion.stock - stock_anterior
+        ))
+
+    def registrar_movimiento_mb(variacion_id, actual_anterior, actual_nueva,
+                                inicial_anterior, inicial_nueva,
+                                creado=False, eliminado=False):
+        movimientos_mb.append((
+            variacion_id, actual_anterior, actual_nueva,
+            inicial_anterior, inicial_nueva, creado, eliminado
+        ))
+
+    def programar_logs(correccion, detalle_resultante_id, variacion_nueva_id,
+                       cantidad_anterior, cantidad_nueva, combinadas=False):
+        datos = (
+            nombre_usuario, usuario_id, salida_id, detalle_id,
+            detalle_resultante_id, correccion.pk, destino, ruta_id,
+            estado_aplicacion, tipo_correccion, variacion_anterior_id,
+            variacion_nueva_id, cantidad_anterior, cantidad_nueva,
+            combinadas, minibodega.pk if minibodega else None
+        )
+
+        datos_pt = tuple(movimientos_pt)
+        datos_mb = tuple(movimientos_mb)
+        correccion_id = correccion.pk
+        minibodega_id = minibodega.pk if minibodega else None
+
+        def emitir_logs():
+            logger_pt.info(
+                "Acción=CORREGIR_SALIDA_%s | Usuario=%s | ID=%s | Salida_ID=%s | Detalle_original_ID=%s | Detalle_resultante_ID=%s | Correccion_ID=%s | Destino=%s | Ruta_ID=%s | Estado_aplicacion=%s | Tipo=%s | Variacion_anterior_ID=%s | Variacion_nueva_ID=%s | Cantidad_anterior=%s | Cantidad_nueva=%s | Cantidades_combinadas=%s | MiniBodega_ID=%s",
+                tipo_correccion.upper(), *datos
+            )
+
+            for variacion_id, stock_anterior, stock_nuevo, diferencia in datos_pt:
+                logger_pt.info(
+                    "Acción=CORREGIR_SALIDA_STOCK_PT | Usuario=%s | ID=%s | Salida_ID=%s | Correccion_ID=%s | Variacion_ID=%s | Stock_anterior=%s | Stock_nuevo=%s | Diferencia=%s",
+                    nombre_usuario, usuario_id, salida_id, correccion_id,
+                    variacion_id, stock_anterior, stock_nuevo, diferencia
+                )
+
+            for variacion_id, actual_anterior, actual_nueva, inicial_anterior, inicial_nueva, creado, eliminado in datos_mb:
+                logger_pt.info(
+                    "Acción=CORREGIR_SALIDA_STOCK_MINIBODEGA | Usuario=%s | ID=%s | Salida_ID=%s | Correccion_ID=%s | Ruta_ID=%s | MiniBodega_ID=%s | Variacion_ID=%s | Actual_anterior=%s | Actual_nueva=%s | Inicial_anterior=%s | Inicial_nueva=%s | Detalle_MB_creado=%s | Detalle_MB_eliminado=%s",
+                    nombre_usuario, usuario_id, salida_id, correccion_id,
+                    ruta_id, minibodega_id, variacion_id,
+                    actual_anterior, actual_nueva, inicial_anterior,
+                    inicial_nueva, creado, eliminado
+                )
+
+        transaction.on_commit(emitir_logs, robust=True)
+
     # =========================================================
     # CONFIGURACIÓN DE CATÁLOGOS
     # =========================================================
@@ -1886,8 +2267,12 @@ def corregir_detalle_salida(request, detalle_id):
     ]
 
     # Obtener la salida para conservar la redirección ante errores
-    detalle_base = get_object_or_404(DetalleSalidaPTerminado, id=detalle_id)
-    salida_id = detalle_base.salida_p_terminado_id
+    try:
+        detalle_base = get_object_or_404(DetalleSalidaPTerminado, id=detalle_id)
+        salida_id = detalle_base.salida_p_terminado_id
+    except Http404:
+        registrar_rechazo("DETALLE_NO_ENCONTRADO")
+        raise
 
     try:
         with transaction.atomic():
@@ -1898,6 +2283,10 @@ def corregir_detalle_salida(request, detalle_id):
             salida = SalidaPTerminado.objects.select_for_update().get(
                 id=salida_id
             )
+
+            ruta_id = salida.ruta_id
+            destino = salida.destino
+            estado_aplicacion = salida.estado_aplicacion
 
             # =====================================================
             # OBTENER DETALLE
@@ -1917,13 +2306,13 @@ def corregir_detalle_salida(request, detalle_id):
             # SOLO SE PUEDEN CORREGIR SALIDAS DE HOY
             # =====================================================
             if timezone.localtime(salida.fecha_salida).date() != timezone.localdate():
+                registrar_rechazo("SALIDA_DE_OTRO_DIA")
                 messages.error(request, "Solo se pueden corregir salidas del día actual.")
                 return redirect("detalle_salida", salida_id=salida.id)
 
             # =====================================================
             # DATOS ORIGINALES
             # =====================================================
-            tipo_correccion = request.POST.get("tipo_correccion")
             variacion_anterior_id = detalle.producto_variacion_id
             cantidad_anterior = detalle.cantidad
 
@@ -1935,6 +2324,7 @@ def corregir_detalle_salida(request, detalle_id):
 
             if es_ruta:
                 if not salida.ruta_id:
+                    registrar_rechazo("SALIDA_SIN_RUTA")
                     messages.error(
                         request,
                         "La salida está marcada como Ruta, pero no tiene una ruta asignada."
@@ -1942,6 +2332,7 @@ def corregir_detalle_salida(request, detalle_id):
                     return redirect("detalle_salida", salida_id=salida.id)
 
                 if salida.estado_aplicacion not in ["pendiente", "aplicada"]:
+                    registrar_rechazo("ESTADO_APLICACION_INVALIDO")
                     messages.error(
                         request,
                         "La salida no tiene un estado de aplicación válido."
@@ -1955,6 +2346,7 @@ def corregir_detalle_salida(request, detalle_id):
                             ruta_id=salida.ruta_id
                         )
                     except MiniBodega.DoesNotExist:
+                        registrar_rechazo("MINIBODEGA_NO_ENCONTRADA")
                         messages.error(
                             request,
                             "No se encontró la MiniBodega correspondiente a esta ruta."
@@ -1968,12 +2360,14 @@ def corregir_detalle_salida(request, detalle_id):
                 producto_nuevo_id = request.POST.get("producto_nuevo_id")
 
                 if not producto_nuevo_id:
+                    registrar_rechazo("VARIACION_NO_SELECCIONADA")
                     messages.error(request, "Debes seleccionar el nuevo producto.")
                     return redirect("detalle_salida", salida_id=salida.id)
 
                 try:
                     producto_nuevo_id = int(producto_nuevo_id)
                 except (TypeError, ValueError):
+                    registrar_rechazo("VARIACION_INVALIDA")
                     messages.error(request, "El producto seleccionado no es válido.")
                     return redirect("detalle_salida", salida_id=salida.id)
 
@@ -1989,6 +2383,7 @@ def corregir_detalle_salida(request, detalle_id):
                         presentacion__estado=True
                     )
                 except ProductoVariacion.DoesNotExist:
+                    registrar_rechazo("VARIACION_INEXISTENTE_O_INACTIVA")
                     messages.error(
                         request,
                         "El producto seleccionado no existe o está inactivo."
@@ -2019,6 +2414,7 @@ def corregir_detalle_salida(request, detalle_id):
                 )
 
                 if prefijo_anterior != prefijo_nuevo:
+                    registrar_rechazo("CATALOGO_DIFERENTE")
                     messages.error(
                         request,
                         "No puedes cambiar un producto por otro de un catálogo diferente."
@@ -2034,6 +2430,7 @@ def corregir_detalle_salida(request, detalle_id):
                 )
 
                 if variacion_nueva.presentacion.nombre not in presentaciones_permitidas:
+                    registrar_rechazo("PRESENTACION_FUERA_DEL_CATALOGO")
                     messages.error(
                         request,
                         "La presentación seleccionada no pertenece a este catálogo."
@@ -2044,6 +2441,7 @@ def corregir_detalle_salida(request, detalle_id):
                 # MISMO PRODUCTO
                 # =================================================
                 if variacion_anterior.id == variacion_nueva.id:
+                    registrar_rechazo("MISMA_VARIACION")
                     messages.warning(
                         request,
                         "El producto seleccionado es el mismo que ya tenía."
@@ -2054,6 +2452,12 @@ def corregir_detalle_salida(request, detalle_id):
                 # VALIDAR STOCK DEL PRODUCTO NUEVO
                 # =================================================
                 if variacion_nueva.stock < cantidad_anterior:
+                    registrar_rechazo("STOCK_NUEVA_VARIACION_INSUFICIENTE")
+                    logger_pt.warning(
+                        "Acción=CORREGIR_SALIDA_STOCK_INSUFICIENTE | Usuario=%s | ID=%s | Salida_ID=%s | Variacion_ID=%s | Solicitado=%s | Disponible=%s",
+                        nombre_usuario, usuario_id, salida_id,
+                        variacion_nueva.pk, cantidad_anterior, variacion_nueva.stock
+                    )
                     messages.error(
                         request,
                         "No hay suficiente stock del nuevo producto para realizar la corrección."
@@ -2071,11 +2475,15 @@ def corregir_detalle_salida(request, detalle_id):
                 # =================================================
                 # STOCK PRINCIPAL
                 # =================================================
+                stock_anterior = variacion_anterior.stock
                 variacion_anterior.stock += cantidad_anterior
                 variacion_anterior.save(update_fields=["stock"])
+                registrar_movimiento_pt(variacion_anterior, stock_anterior)
 
+                stock_anterior = variacion_nueva.stock
                 variacion_nueva.stock -= cantidad_anterior
                 variacion_nueva.save(update_fields=["stock"])
+                registrar_movimiento_pt(variacion_nueva, stock_anterior)
 
                 # =================================================
                 # MINIBODEGA (SOLO SALIDAS APLICADAS)
@@ -2087,6 +2495,7 @@ def corregir_detalle_salida(request, detalle_id):
                     ).first()
 
                     if not detalle_mb_anterior:
+                        registrar_rechazo("DETALLE_MB_ANTERIOR_NO_ENCONTRADO")
                         messages.error(
                             request,
                             "No se encontró el producto anterior en la MiniBodega."
@@ -2094,6 +2503,7 @@ def corregir_detalle_salida(request, detalle_id):
                         raise ValueError("Detalle de MiniBodega no encontrado.")
 
                     if detalle_mb_anterior.cantidad_actual < cantidad_anterior:
+                        registrar_rechazo("STOCK_MB_INSUFICIENTE")
                         messages.error(
                             request,
                             "No se puede corregir porque la cantidad disponible en la MiniBodega es menor."
@@ -2103,10 +2513,21 @@ def corregir_detalle_salida(request, detalle_id):
                     # ---------------------------------------------
                     # QUITAR DEL PRODUCTO ANTERIOR
                     # ---------------------------------------------
+                    actual_anterior = detalle_mb_anterior.cantidad_actual
+                    inicial_anterior = detalle_mb_anterior.cantidad_inicial
+
                     detalle_mb_anterior.cantidad_actual -= cantidad_anterior
                     detalle_mb_anterior.cantidad_inicial = detalle_mb_anterior.cantidad_actual
 
-                    if detalle_mb_anterior.cantidad_actual == 0:
+                    eliminado = detalle_mb_anterior.cantidad_actual == 0
+
+                    registrar_movimiento_mb(
+                        variacion_anterior.pk, actual_anterior,
+                        detalle_mb_anterior.cantidad_actual, inicial_anterior,
+                        detalle_mb_anterior.cantidad_inicial, eliminado=eliminado
+                    )
+
+                    if eliminado:
                         detalle_mb_anterior.delete()
                     else:
                         detalle_mb_anterior.save(
@@ -2125,11 +2546,20 @@ def corregir_detalle_salida(request, detalle_id):
                         }
                     )
 
+                    actual_anterior = detalle_mb_nuevo.cantidad_actual
+                    inicial_anterior = detalle_mb_nuevo.cantidad_inicial
+
                     detalle_mb_nuevo.cantidad_actual += cantidad_anterior
                     detalle_mb_nuevo.cantidad_inicial = detalle_mb_nuevo.cantidad_actual
 
                     detalle_mb_nuevo.save(
                         update_fields=["cantidad_actual", "cantidad_inicial"]
+                    )
+
+                    registrar_movimiento_mb(
+                        variacion_nueva.pk, actual_anterior,
+                        detalle_mb_nuevo.cantidad_actual, inicial_anterior,
+                        detalle_mb_nuevo.cantidad_inicial, creado=creado
                     )
 
                 # =================================================
@@ -2143,7 +2573,7 @@ def corregir_detalle_salida(request, detalle_id):
                         update_fields=["cantidad", "precio_unitario"]
                     )
 
-                    CorreccionPTerminado.objects.create(
+                    correccion = CorreccionPTerminado.objects.create(
                         salida=salida,
                         detalle_salida=detalle_existente,
                         tipo_correccion="producto",
@@ -2155,6 +2585,8 @@ def corregir_detalle_salida(request, detalle_id):
                     )
 
                     detalle.delete()
+                    detalle_resultante_id = detalle_existente.pk
+                    cantidad_resultante = detalle_existente.cantidad
 
                 else:
                     detalle.producto_variacion = variacion_nueva
@@ -2164,7 +2596,7 @@ def corregir_detalle_salida(request, detalle_id):
                         update_fields=["producto_variacion", "precio_unitario"]
                     )
 
-                    CorreccionPTerminado.objects.create(
+                    correccion = CorreccionPTerminado.objects.create(
                         salida=salida,
                         detalle_salida=detalle,
                         tipo_correccion="producto",
@@ -2175,6 +2607,15 @@ def corregir_detalle_salida(request, detalle_id):
                         usuario=request.user
                     )
 
+                    detalle_resultante_id = detalle.pk
+                    cantidad_resultante = detalle.cantidad
+
+                programar_logs(
+                    correccion, detalle_resultante_id, variacion_nueva.pk,
+                    cantidad_anterior, cantidad_resultante,
+                    combinadas=detalle_existente is not None
+                )
+
                 messages.success(request, "Producto corregido correctamente.")
 
             # =====================================================
@@ -2184,18 +2625,22 @@ def corregir_detalle_salida(request, detalle_id):
                 try:
                     cantidad_nueva = Decimal(request.POST.get("cantidad_nueva"))
                 except (TypeError, ValueError, InvalidOperation):
+                    registrar_rechazo("CANTIDAD_INVALIDA")
                     messages.error(request, "La cantidad indicada no es válida.")
                     return redirect("detalle_salida", salida_id=salida.id)
 
                 if not cantidad_nueva.is_finite():
+                    registrar_rechazo("CANTIDAD_NO_FINITA")
                     messages.error(request, "La cantidad indicada no es válida.")
                     return redirect("detalle_salida", salida_id=salida.id)
 
                 if cantidad_nueva <= 0:
+                    registrar_rechazo("CANTIDAD_NO_POSITIVA")
                     messages.error(request, "La cantidad debe ser mayor que cero.")
                     return redirect("detalle_salida", salida_id=salida.id)
 
                 if cantidad_nueva.as_tuple().exponent < -2:
+                    registrar_rechazo("CANTIDAD_CON_MAS_DE_DOS_DECIMALES")
                     messages.error(request, "La cantidad debe tener máximo dos decimales.")
                     return redirect("detalle_salida", salida_id=salida.id)
 
@@ -2205,11 +2650,19 @@ def corregir_detalle_salida(request, detalle_id):
                     id=variacion_anterior_id
                 )
 
+                stock_anterior = variacion_bloqueada.stock
+
                 # =================================================
                 # AUMENTAR CANTIDAD
                 # =================================================
                 if diferencia > 0:
                     if variacion_bloqueada.stock < diferencia:
+                        registrar_rechazo("STOCK_PT_INSUFICIENTE")
+                        logger_pt.warning(
+                            "Acción=CORREGIR_SALIDA_STOCK_INSUFICIENTE | Usuario=%s | ID=%s | Salida_ID=%s | Variacion_ID=%s | Solicitado=%s | Disponible=%s",
+                            nombre_usuario, usuario_id, salida_id,
+                            variacion_bloqueada.pk, diferencia, variacion_bloqueada.stock
+                        )
                         messages.error(
                             request,
                             "No hay suficiente stock para aumentar la cantidad de la salida."
@@ -2228,17 +2681,27 @@ def corregir_detalle_salida(request, detalle_id):
                         ).first()
 
                         if not detalle_mb:
+                            registrar_rechazo("DETALLE_MB_NO_ENCONTRADO")
                             messages.error(
                                 request,
                                 "No se encontró el producto en la MiniBodega."
                             )
                             raise ValueError("Detalle de MiniBodega no encontrado.")
 
+                        actual_anterior = detalle_mb.cantidad_actual
+                        inicial_anterior = detalle_mb.cantidad_inicial
+
                         detalle_mb.cantidad_actual += diferencia
                         detalle_mb.cantidad_inicial = detalle_mb.cantidad_actual
 
                         detalle_mb.save(
                             update_fields=["cantidad_actual", "cantidad_inicial"]
+                        )
+
+                        registrar_movimiento_mb(
+                            variacion_bloqueada.pk, actual_anterior,
+                            detalle_mb.cantidad_actual, inicial_anterior,
+                            detalle_mb.cantidad_inicial
                         )
 
                 # =================================================
@@ -2255,6 +2718,7 @@ def corregir_detalle_salida(request, detalle_id):
                         ).first()
 
                         if not detalle_mb:
+                            registrar_rechazo("DETALLE_MB_NO_ENCONTRADO")
                             messages.error(
                                 request,
                                 "No se encontró el producto en la MiniBodega."
@@ -2262,16 +2726,28 @@ def corregir_detalle_salida(request, detalle_id):
                             raise ValueError("Detalle de MiniBodega no encontrado.")
 
                         if detalle_mb.cantidad_actual < diferencia_reduccion:
+                            registrar_rechazo("STOCK_MB_INSUFICIENTE")
                             messages.error(
                                 request,
                                 "No se puede reducir la salida porque la cantidad disponible en la MiniBodega es menor."
                             )
                             raise ValueError("Cantidad insuficiente en MiniBodega.")
 
+                        actual_anterior = detalle_mb.cantidad_actual
+                        inicial_anterior = detalle_mb.cantidad_inicial
+
                         detalle_mb.cantidad_actual -= diferencia_reduccion
                         detalle_mb.cantidad_inicial = detalle_mb.cantidad_actual
 
-                        if detalle_mb.cantidad_actual == 0:
+                        eliminado = detalle_mb.cantidad_actual == 0
+
+                        registrar_movimiento_mb(
+                            variacion_bloqueada.pk, actual_anterior,
+                            detalle_mb.cantidad_actual, inicial_anterior,
+                            detalle_mb.cantidad_inicial, eliminado=eliminado
+                        )
+
+                        if eliminado:
                             detalle_mb.delete()
                         else:
                             detalle_mb.save(
@@ -2282,6 +2758,9 @@ def corregir_detalle_salida(request, detalle_id):
                     variacion_bloqueada.stock += diferencia_reduccion
                     variacion_bloqueada.save(update_fields=["stock"])
 
+                if diferencia != 0:
+                    registrar_movimiento_pt(variacion_bloqueada, stock_anterior)
+
                 # =================================================
                 # GUARDAR NUEVA CANTIDAD
                 # =================================================
@@ -2291,7 +2770,7 @@ def corregir_detalle_salida(request, detalle_id):
                 # =================================================
                 # REGISTRAR CORRECCIÓN
                 # =================================================
-                CorreccionPTerminado.objects.create(
+                correccion = CorreccionPTerminado.objects.create(
                     salida=salida,
                     detalle_salida=detalle,
                     tipo_correccion="cantidad",
@@ -2299,6 +2778,11 @@ def corregir_detalle_salida(request, detalle_id):
                     cantidad_anterior=cantidad_anterior,
                     cantidad_nueva=cantidad_nueva,
                     usuario=request.user
+                )
+
+                programar_logs(
+                    correccion, detalle.pk, variacion_bloqueada.pk,
+                    cantidad_anterior, cantidad_nueva
                 )
 
                 messages.success(request, "Cantidad corregida correctamente.")
@@ -2314,8 +2798,12 @@ def corregir_detalle_salida(request, detalle_id):
                 # =================================================
                 # DEVOLVER AL STOCK PRINCIPAL
                 # =================================================
+                stock_anterior = variacion_bloqueada.stock
+
                 variacion_bloqueada.stock += cantidad_anterior
                 variacion_bloqueada.save(update_fields=["stock"])
+
+                registrar_movimiento_pt(variacion_bloqueada, stock_anterior)
 
                 # =================================================
                 # MINIBODEGA (SOLO SALIDAS APLICADAS)
@@ -2327,6 +2815,7 @@ def corregir_detalle_salida(request, detalle_id):
                     ).first()
 
                     if not detalle_mb:
+                        registrar_rechazo("DETALLE_MB_NO_ENCONTRADO")
                         messages.error(
                             request,
                             "No se encontró el producto en la MiniBodega."
@@ -2334,16 +2823,28 @@ def corregir_detalle_salida(request, detalle_id):
                         raise ValueError("Detalle de MiniBodega no encontrado.")
 
                     if detalle_mb.cantidad_actual < cantidad_anterior:
+                        registrar_rechazo("STOCK_MB_INSUFICIENTE")
                         messages.error(
                             request,
                             "No se puede eliminar porque la cantidad disponible en la MiniBodega es menor."
                         )
                         raise ValueError("Cantidad insuficiente en MiniBodega.")
 
+                    actual_anterior = detalle_mb.cantidad_actual
+                    inicial_anterior = detalle_mb.cantidad_inicial
+
                     detalle_mb.cantidad_actual -= cantidad_anterior
                     detalle_mb.cantidad_inicial = detalle_mb.cantidad_actual
 
-                    if detalle_mb.cantidad_actual == 0:
+                    eliminado = detalle_mb.cantidad_actual == 0
+
+                    registrar_movimiento_mb(
+                        variacion_bloqueada.pk, actual_anterior,
+                        detalle_mb.cantidad_actual, inicial_anterior,
+                        detalle_mb.cantidad_inicial, eliminado=eliminado
+                    )
+
+                    if eliminado:
                         detalle_mb.delete()
                     else:
                         detalle_mb.save(
@@ -2353,7 +2854,7 @@ def corregir_detalle_salida(request, detalle_id):
                 # =================================================
                 # REGISTRAR CORRECCIÓN
                 # =================================================
-                CorreccionPTerminado.objects.create(
+                correccion = CorreccionPTerminado.objects.create(
                     salida=salida,
                     detalle_salida=detalle,
                     tipo_correccion="eliminar",
@@ -2363,24 +2864,45 @@ def corregir_detalle_salida(request, detalle_id):
                     usuario=request.user
                 )
 
+                correccion_id = correccion.pk
+
                 # =================================================
                 # ELIMINAR DETALLE DE LA SALIDA
                 # =================================================
                 detalle.delete()
 
+                programar_logs(
+                    correccion, None, None,
+                    cantidad_anterior, Decimal("0.00")
+                )
+
                 messages.success(request, "Producto eliminado correctamente.")
 
             else:
+                registrar_rechazo("TIPO_CORRECCION_INVALIDO")
                 messages.error(request, "Tipo de corrección no válido.")
 
     except DetalleSalidaPTerminado.DoesNotExist:
+        registrar_rechazo("DETALLE_NO_DISPONIBLE")
         messages.error(
             request,
             "El detalle de la salida ya no se encuentra disponible."
         )
 
-    except ValueError:
-        pass
+    except ValueError as e:
+        logger_pt.warning(
+            "Acción=CORREGIR_SALIDA_REVERTIDA | Usuario=%s | ID=%s | Salida_ID=%s | Detalle_ID=%s | Ruta_ID=%s | Tipo=%r | Motivo=%r",
+            nombre_usuario, usuario_id, salida_id, detalle_id,
+            ruta_id, tipo_correccion, str(e)
+        )
+
+    except Exception:
+        logger_pt.exception(
+            "Acción=CORREGIR_SALIDA_ERROR | Usuario=%s | ID=%s | Salida_ID=%s | Detalle_ID=%s | Ruta_ID=%s | Estado_aplicacion=%s | Tipo=%r",
+            nombre_usuario, usuario_id, salida_id, detalle_id,
+            ruta_id, estado_aplicacion, tipo_correccion
+        )
+        raise
 
     return redirect("detalle_salida", salida_id=salida_id)
 
@@ -2421,17 +2943,37 @@ def agregar_producto_salida(request, salida_id):
         - Las salidas pendientes no modifican la minibodega.
         - Las salidas aplicadas actualizan ambos inventarios.
         - Las operaciones se realizan dentro de una transacción atómica.
+        - Los logs de éxito se generan después de confirmar la transacción.
     """
+    usuario_id = request.user.pk
+    nombre_usuario = request.user.get_username()
+    variacion_id = None
+    ruta_id = None
+    estado_aplicacion = None
+    destino = None
+
+    def registrar_rechazo(motivo):
+        logger_pt.warning(
+            "Acción=AGREGAR_PRODUCTO_SALIDA_RECHAZADO | Usuario=%s | ID=%s | Salida_ID=%s | Destino=%s | Ruta_ID=%s | Estado_aplicacion=%s | Variacion_ID=%s | Motivo=%s",
+            nombre_usuario, usuario_id, salida_id, destino, ruta_id,
+            estado_aplicacion, variacion_id, motivo
+        )
+
     try:
         with transaction.atomic():
             salida = get_object_or_404(
                 SalidaPTerminado.objects.select_for_update(), id=salida_id
             )
 
+            ruta_id = salida.ruta_id
+            estado_aplicacion = salida.estado_aplicacion
+            destino = salida.destino
+
             # =====================================================
             # VALIDAR FECHA DE LA SALIDA
             # =====================================================
             if timezone.localtime(salida.fecha_salida).date() != timezone.localdate():
+                registrar_rechazo("SALIDA_DE_OTRO_DIA")
                 messages.error(request, "Solo se pueden agregar productos a salidas del día actual.")
                 return redirect("detalle_salida", salida_id=salida.id)
 
@@ -2442,10 +2984,12 @@ def agregar_producto_salida(request, salida_id):
                 variacion_id = int(request.POST.get("producto_variacion_id"))
                 cantidad = Decimal(request.POST.get("cantidad"))
             except (TypeError, ValueError, InvalidOperation):
+                registrar_rechazo("PRODUCTO_O_CANTIDAD_INVALIDA")
                 messages.error(request, "El producto o la cantidad indicada no es válido.")
                 return redirect("detalle_salida", salida_id=salida.id)
 
             if not cantidad.is_finite() or cantidad <= 0 or cantidad.as_tuple().exponent < -2:
+                registrar_rechazo("CANTIDAD_INVALIDA")
                 messages.error(request, "La cantidad debe ser mayor que cero y tener máximo dos decimales.")
                 return redirect("detalle_salida", salida_id=salida.id)
 
@@ -2456,10 +3000,12 @@ def agregar_producto_salida(request, salida_id):
 
             if salida.destino == "opcion1":
                 if not salida.ruta_id:
+                    registrar_rechazo("SALIDA_SIN_RUTA")
                     messages.error(request, "La salida está marcada como Ruta, pero no tiene una ruta asignada.")
                     return redirect("detalle_salida", salida_id=salida.id)
 
                 if salida.estado_aplicacion not in ["pendiente", "aplicada"]:
+                    registrar_rechazo("ESTADO_APLICACION_INVALIDO")
                     messages.error(request, "La salida no tiene un estado de aplicación válido.")
                     return redirect("detalle_salida", salida_id=salida.id)
 
@@ -2469,6 +3015,7 @@ def agregar_producto_salida(request, salida_id):
                     ).first()
 
                     if not minibodega:
+                        registrar_rechazo("MINIBODEGA_NO_ENCONTRADA")
                         messages.error(request, "No se encontró la MiniBodega correspondiente a esta ruta.")
                         return redirect("detalle_salida", salida_id=salida.id)
 
@@ -2484,6 +3031,7 @@ def agregar_producto_salida(request, salida_id):
             ).first()
 
             if not variacion:
+                registrar_rechazo("VARIACION_INEXISTENTE_O_INACTIVA")
                 messages.error(request, "El producto seleccionado no existe o está inactivo.")
                 return redirect("detalle_salida", salida_id=salida.id)
 
@@ -2493,6 +3041,7 @@ def agregar_producto_salida(request, salida_id):
             if DetalleSalidaPTerminado.objects.filter(
                 salida_p_terminado=salida, producto_variacion=variacion
             ).exists():
+                registrar_rechazo("VARIACION_YA_REGISTRADA")
                 messages.error(request, "Este producto y presentación ya están registrados en la salida.")
                 return redirect("detalle_salida", salida_id=salida.id)
 
@@ -2500,14 +3049,23 @@ def agregar_producto_salida(request, salida_id):
             # VALIDAR STOCK PRINCIPAL
             # =====================================================
             if variacion.stock < cantidad:
+                registrar_rechazo("STOCK_INSUFICIENTE")
+                logger_pt.warning(
+                    "Acción=AGREGAR_PRODUCTO_SALIDA_STOCK_INSUFICIENTE | Usuario=%s | ID=%s | Salida_ID=%s | Variacion_ID=%s | Solicitado=%s | Disponible=%s",
+                    nombre_usuario, usuario_id, salida_id, variacion_id, cantidad, variacion.stock
+                )
                 messages.error(request, "No hay suficiente stock en el almacén para agregar este producto.")
                 return redirect("detalle_salida", salida_id=salida.id)
 
             # =====================================================
             # DESCONTAR DEL ALMACÉN PRINCIPAL
             # =====================================================
+            stock_anterior = variacion.stock
+
             variacion.stock -= cantidad
             variacion.save(update_fields=["stock"])
+
+            datos_log_mb = None
 
             # =====================================================
             # ACTUALIZAR MINIBODEGA SI LA SALIDA ESTÁ APLICADA
@@ -2522,12 +3080,22 @@ def agregar_producto_salida(request, salida_id):
                     }
                 )
 
+                mb_actual_anterior = detalle_mb.cantidad_actual
+                mb_inicial_anterior = detalle_mb.cantidad_inicial
+
                 detalle_mb.cantidad_actual += cantidad
                 detalle_mb.cantidad_inicial = detalle_mb.cantidad_actual
 
                 detalle_mb.save(update_fields=[
                     "cantidad_actual", "cantidad_inicial"
                 ])
+
+                datos_log_mb = (
+                    nombre_usuario, usuario_id, salida_id, ruta_id,
+                    minibodega.pk, variacion_id, cantidad, creado,
+                    mb_actual_anterior, detalle_mb.cantidad_actual,
+                    mb_inicial_anterior, detalle_mb.cantidad_inicial
+                )
 
             # =====================================================
             # REGISTRAR NUEVO DETALLE DE SALIDA
@@ -2542,7 +3110,7 @@ def agregar_producto_salida(request, salida_id):
             # =====================================================
             # REGISTRAR HISTORIAL DE CORRECCIÓN
             # =====================================================
-            CorreccionPTerminado.objects.create(
+            correccion = CorreccionPTerminado.objects.create(
                 salida=salida,
                 detalle_salida=detalle,
                 tipo_correccion="agregar",
@@ -2551,9 +3119,43 @@ def agregar_producto_salida(request, salida_id):
                 usuario=request.user
             )
 
+            # =====================================================
+            # REGISTRAR LOGS DESPUÉS DE CONFIRMAR LA TRANSACCIÓN
+            # =====================================================
+            datos_log = (
+                nombre_usuario, usuario_id, salida_id, detalle.pk,
+                correccion.pk, destino, ruta_id, estado_aplicacion,
+                variacion_id, cantidad, stock_anterior, variacion.stock,
+                minibodega.pk if minibodega else None
+            )
+
+            def registrar_logs(datos=datos_log, datos_mb=datos_log_mb):
+                logger_pt.info(
+                    "Acción=AGREGAR_PRODUCTO_SALIDA | Usuario=%s | ID=%s | Salida_ID=%s | Detalle_ID=%s | Correccion_ID=%s | Destino=%s | Ruta_ID=%s | Estado_aplicacion=%s | Variacion_ID=%s | Cantidad_agregada=%s | Stock_anterior=%s | Stock_nuevo=%s | MiniBodega_ID=%s",
+                    *datos
+                )
+
+                if datos_mb is not None:
+                    logger_pt.info(
+                        "Acción=AGREGAR_PRODUCTO_SALIDA_MINIBODEGA | Usuario=%s | ID=%s | Salida_ID=%s | Ruta_ID=%s | MiniBodega_ID=%s | Variacion_ID=%s | Cantidad=%s | Detalle_MB_creado=%s | Actual_anterior=%s | Actual_nueva=%s | Inicial_anterior=%s | Inicial_nueva=%s",
+                        *datos_mb
+                    )
+
+            transaction.on_commit(registrar_logs, robust=True)
+
             messages.success(request, "Producto agregado correctamente a la salida.")
 
+    except Http404:
+        registrar_rechazo("SALIDA_NO_ENCONTRADA")
+        messages.error(request, "Ocurrió un error al agregar el producto. No se realizaron cambios.")
+        raise
+
     except Exception:
+        logger_pt.exception(
+            "Acción=AGREGAR_PRODUCTO_SALIDA_ERROR | Usuario=%s | ID=%s | Salida_ID=%s | Ruta_ID=%s | Estado_aplicacion=%s | Variacion_ID=%s",
+            nombre_usuario, usuario_id, salida_id, ruta_id,
+            estado_aplicacion, variacion_id
+        )
         messages.error(request, "Ocurrió un error al agregar el producto. No se realizaron cambios.")
         raise
 
@@ -3042,10 +3644,26 @@ def confirmar_salida_minibodega(request, salida_id):
         - Únicamente acepta solicitudes POST.
         - Solo permite confirmar salidas pendientes con destino Ruta.
         - No vuelve a descontar el stock de Producto Terminado.
-        - No modifica el estado de apertura o cierre de la minibodega.
+        - No modifica el estado de apertura o cierre de una minibodega existente.
         - Utiliza los detalles actuales de la salida.
         - Realiza las operaciones dentro de una transacción atómica.
+        - Los logs de éxito se generan después de confirmar la transacción.
     """
+    usuario_id = request.user.pk
+    nombre_usuario = request.user.get_username()
+    ruta_id = None
+    destino = None
+    estado_anterior = None
+    minibodega_id = None
+    fecha_salida = None
+
+    def registrar_rechazo(motivo):
+        logger_pt.warning(
+            "Acción=CONFIRMAR_SALIDA_RECHAZADA | Usuario=%s | ID=%s | Salida_ID=%s | Destino=%s | Ruta_ID=%s | Estado_aplicacion=%s | Fecha_salida=%s | Motivo=%s",
+            nombre_usuario, usuario_id, salida_id, destino, ruta_id,
+            estado_anterior, fecha_salida, motivo
+        )
+
     try:
         with transaction.atomic():
             salida = get_object_or_404(
@@ -3053,14 +3671,26 @@ def confirmar_salida_minibodega(request, salida_id):
                 id=salida_id
             )
 
+            ruta_id = salida.ruta_id
+            destino = salida.destino
+            estado_anterior = salida.estado_aplicacion
+            fecha_salida = timezone.localdate(salida.fecha_salida)
+
             # =========================================================
             # VALIDAR DESTINO Y ESTADO DE LA SALIDA
             # =========================================================
             if salida.destino != "opcion1" or not salida.ruta_id:
+                registrar_rechazo("DESTINO_O_RUTA_INVALIDA")
                 messages.error(request, "La salida no corresponde a una ruta válida.")
                 return redirect("historial_salidasPT")
 
             if salida.estado_aplicacion != "pendiente":
+                motivo = (
+                    "SALIDA_YA_APLICADA"
+                    if salida.estado_aplicacion == "aplicada"
+                    else "ESTADO_APLICACION_INVALIDO"
+                )
+                registrar_rechazo(motivo)
                 messages.error(request, "La salida no se encuentra pendiente de aplicar.")
                 return redirect("historial_salidasPT")
 
@@ -3068,7 +3698,6 @@ def confirmar_salida_minibodega(request, salida_id):
             # VALIDAR FECHA Y PERMISOS
             # =========================================================
             hoy = timezone.localdate()
-            fecha_salida = timezone.localdate(salida.fecha_salida)
 
             es_administrador = (
                 request.user.is_superuser or
@@ -3079,10 +3708,12 @@ def confirmar_salida_minibodega(request, salida_id):
             )
 
             if fecha_salida > hoy:
+                registrar_rechazo("SALIDA_CON_FECHA_FUTURA")
                 messages.error(request, "No se puede aplicar una salida con fecha futura.")
                 return redirect("historial_salidasPT")
 
             if fecha_salida < hoy and not es_administrador:
+                registrar_rechazo("SIN_PERMISOS_PARA_APLICAR_SALIDA_ATRASADA")
                 messages.error(
                     request,
                     "Únicamente un administrador puede aplicar salidas de días anteriores."
@@ -3099,10 +3730,12 @@ def confirmar_salida_minibodega(request, salida_id):
             )
 
             if not detalles:
+                registrar_rechazo("SALIDA_SIN_PRODUCTOS")
                 messages.error(request, "La salida no contiene productos para aplicar.")
                 return redirect("historial_salidasPT")
 
             if any(detalle.cantidad <= 0 for detalle in detalles):
+                registrar_rechazo("CANTIDADES_INVALIDAS")
                 messages.error(request, "La salida contiene cantidades no válidas.")
                 return redirect("historial_salidasPT")
 
@@ -3121,15 +3754,23 @@ def confirmar_salida_minibodega(request, salida_id):
                 }
             )
 
+            minibodega_id = minibodega.pk
+            usuario_mb_anterior_id = minibodega.usuario_id
+            vehiculo_mb_anterior_id = minibodega.vehiculo_id
+            asignacion_actualizada = False
+
             if not creada:
                 if minibodega.usuario != ruta.usuario or minibodega.vehiculo != ruta.vehiculo:
                     minibodega.usuario = ruta.usuario
                     minibodega.vehiculo = ruta.vehiculo
                     minibodega.save()
+                    asignacion_actualizada = True
 
             # =========================================================
             # APLICAR PRODUCTOS A LA MINIBODEGA
             # =========================================================
+            detalles_log_mb = []
+
             for detalle in detalles:
                 mb_detalle, creado = MiniBodegaDetalle.objects.select_for_update().get_or_create(
                     mini_bodega=minibodega,
@@ -3140,9 +3781,19 @@ def confirmar_salida_minibodega(request, salida_id):
                     }
                 )
 
+                actual_anterior = mb_detalle.cantidad_actual
+                inicial_anterior = mb_detalle.cantidad_inicial
+
                 mb_detalle.cantidad_actual += detalle.cantidad
                 mb_detalle.cantidad_inicial = mb_detalle.cantidad_actual
                 mb_detalle.save()
+
+                detalles_log_mb.append((
+                    detalle.pk, detalle.producto_variacion_id,
+                    detalle.cantidad, creado, actual_anterior,
+                    mb_detalle.cantidad_actual, inicial_anterior,
+                    mb_detalle.cantidad_inicial
+                ))
 
             # =========================================================
             # REGISTRAR LA APLICACIÓN DE LA SALIDA
@@ -3157,10 +3808,76 @@ def confirmar_salida_minibodega(request, salida_id):
                 "usuario_aplicacion"
             ])
 
+            # =========================================================
+            # PREPARAR LOGS DE CONFIRMACIÓN
+            # =========================================================
+            total_variaciones = len(detalles)
+            total_cantidad = sum(detalle.cantidad for detalle in detalles)
+
+            datos_log = (
+                nombre_usuario, usuario_id, salida_id, ruta_id,
+                minibodega_id, salida.usuario_id, estado_anterior,
+                salida.estado_aplicacion, fecha_salida,
+                timezone.localtime(salida.fecha_aplicacion).isoformat(),
+                fecha_salida < hoy, total_variaciones, total_cantidad,
+                creada, minibodega.estado
+            )
+
+            datos_asignacion = (
+                nombre_usuario, usuario_id, salida_id, ruta_id,
+                minibodega_id, usuario_mb_anterior_id,
+                minibodega.usuario_id, vehiculo_mb_anterior_id,
+                minibodega.vehiculo_id
+            )
+
+            # =========================================================
+            # REGISTRAR LOGS DESPUÉS DE CONFIRMAR LA TRANSACCIÓN
+            # =========================================================
+            def registrar_logs_confirmacion(
+                datos=datos_log,
+                movimientos=tuple(detalles_log_mb),
+                mb_creada=creada,
+                asignacion_modificada=asignacion_actualizada,
+                asignacion=datos_asignacion
+            ):
+                logger_pt.info(
+                    "Acción=CONFIRMAR_SALIDA | Usuario=%s | ID=%s | Salida_ID=%s | Ruta_ID=%s | MiniBodega_ID=%s | Usuario_registro_ID=%s | Estado_anterior=%s | Estado_nuevo=%s | Fecha_salida=%s | Fecha_aplicacion=%s | Salida_atrasada=%s | Variaciones=%s | Cantidad_total=%s | MiniBodega_creada=%s | MiniBodega_activa=%s | Stock_PT_modificado=False",
+                    *datos
+                )
+
+                if mb_creada:
+                    logger_pt.info(
+                        "Acción=MINIBODEGA_CREADA_POR_CONFIRMACION | Usuario=%s | ID=%s | Salida_ID=%s | Ruta_ID=%s | MiniBodega_ID=%s",
+                        nombre_usuario, usuario_id, salida_id, ruta_id, minibodega_id
+                    )
+
+                if asignacion_modificada:
+                    logger_pt.info(
+                        "Acción=MINIBODEGA_ASIGNACION_ACTUALIZADA | Usuario=%s | ID=%s | Salida_ID=%s | Ruta_ID=%s | MiniBodega_ID=%s | Repartidor_anterior_ID=%s | Repartidor_nuevo_ID=%s | Vehiculo_anterior_ID=%s | Vehiculo_nuevo_ID=%s",
+                        *asignacion
+                    )
+
+                for detalle_id, variacion_id, cantidad, creado, actual_anterior, actual_nueva, inicial_anterior, inicial_nueva in movimientos:
+                    logger_pt.info(
+                        "Acción=DETALLE_CONFIRMACION_MINIBODEGA | Usuario=%s | ID=%s | Salida_ID=%s | Detalle_ID=%s | Ruta_ID=%s | MiniBodega_ID=%s | Variacion_ID=%s | Cantidad_aplicada=%s | Detalle_MB_creado=%s | Actual_anterior=%s | Actual_nueva=%s | Inicial_anterior=%s | Inicial_nueva=%s",
+                        nombre_usuario, usuario_id, salida_id, detalle_id,
+                        ruta_id, minibodega_id, variacion_id, cantidad,
+                        creado, actual_anterior, actual_nueva,
+                        inicial_anterior, inicial_nueva
+                    )
+
+            transaction.on_commit(registrar_logs_confirmacion, robust=True)
+
     except Http404:
+        registrar_rechazo("SALIDA_NO_ENCONTRADA")
         raise
 
     except Exception as e:
+        logger_pt.exception(
+            "Acción=CONFIRMAR_SALIDA_ERROR | Usuario=%s | ID=%s | Salida_ID=%s | Ruta_ID=%s | MiniBodega_ID=%s | Estado_anterior=%s",
+            nombre_usuario, usuario_id, salida_id, ruta_id,
+            minibodega_id, estado_anterior
+        )
         messages.error(request, f"Error al aplicar la salida: {str(e)}")
         return redirect("historial_salidasPT")
 

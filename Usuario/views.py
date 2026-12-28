@@ -9,6 +9,10 @@ from .models import Usuario, TurnoUsuario, Rol, Turno
 from django.contrib import messages
 from .decorators import solo_administrador,requiere_roles
 from django.contrib.auth import get_user_model
+import logging
+from django.db import transaction
+
+logger = logging.getLogger("osmit.seguridad")
 
 @login_required
 @requiere_roles("Recursos Humanos")
@@ -17,9 +21,17 @@ def registro(request):
         form = RegistroForm(request.POST, request.FILES)
         if form.is_valid():
             usuario = form.save()
+            transaction.on_commit(lambda: logger.info(
+                "Acción=CREAR_USUARIO | Usuario=%s | ID=%s | Usuario_creado=%s | ID_creado=%s",
+                request.user.get_username(), request.user.pk, usuario.get_username(), usuario.pk
+            ))
             messages.success(request, "Usuario agregado correctamente.")
             return redirect('gestionar_usuarios')
         else:
+            logger.warning(
+                "Acción=CREAR_USUARIO_RECHAZADO | Usuario=%s | ID=%s | Campos_invalidos=%s",
+                request.user.get_username(), request.user.pk, list(form.errors.keys())
+            )
             # Agrega errores personalizados con Notyf
             for field, errors in form.errors.items():
                 for error in errors:
@@ -35,6 +47,7 @@ def iniciar_sesion(request):
         if form.is_valid():
             usuario = form.get_user()
             login(request, usuario)
+            logger.info("Acción=LOGIN_EXITOSO | Usuario=%s | ID=%s", usuario.get_username(), usuario.pk)
             return redirect('dashboard')
         else:
             username = request.POST.get('username', '').strip()
@@ -42,24 +55,36 @@ def iniciar_sesion(request):
 
             if not username:
                 mensaje = 'Debes ingresar tu nombre de usuario.'
+                motivo = "USUARIO_NO_INGRESADO"
             elif not Usuario.objects.filter(username__iexact=username).exists():
                 mensaje = 'El nombre de usuario no existe.'
+                motivo = "USUARIO_INEXISTENTE"
             elif not Usuario.objects.filter(username__iexact=username, is_active=True).exists():
                 mensaje = 'Tu cuenta está desactivada. Contacta al administrador.'
+                motivo = "CUENTA_DESACTIVADA"
             else:
                 mensaje = 'La contraseña es incorrecta o no se pudo autenticar la cuenta.'
+                motivo = "AUTENTICACION_FALLIDA"
 
+            logger.warning("Acción=LOGIN_FALLIDO | Usuario_intentado=%r | Motivo=%s", username[:150] or "(vacío)", motivo)
             form.errors.pop('__all__', None)
             messages.error(request, mensaje)
     else:
         form = LoginForm()
+
     return render(request, 'Usuario/login.html', {'form': form})
+
 @login_required
 def dashboard(request):
+    logger.info("Acción=ACCEDER_DASHBOARD | Usuario=%s | ID=%s", request.user.get_username(), request.user.pk)
     return render(request, 'Usuario/dashboard.html')
+
 @login_required
 def cerrar_sesion(request):
+    usuario_id = request.user.pk
+    nombre_usuario = request.user.get_username()
     logout(request)
+    logger.info("Acción=LOGOUT | Usuario=%s | ID=%s", nombre_usuario, usuario_id)
     return redirect('login')
 @login_required
 def ver_perfil(request):
@@ -69,13 +94,22 @@ def editar_perfil(request):
     if request.method == 'POST':
         form = EditarPerfilForm(request.POST, request.FILES, instance=request.user)
         if form.is_valid():
+            campos_modificados = list(form.changed_data)
             form.save()
-            messages.success(request, "Perfil actualizado exitosamente.")  # esto para las notificaciones
+            transaction.on_commit(lambda: logger.info(
+                "Acción=EDITAR_PERFIL | Usuario=%s | ID=%s | Campos_modificados=%s",
+                request.user.get_username(), request.user.pk, campos_modificados
+            ))
+            messages.success(request, "Perfil actualizado exitosamente.")
             return redirect('ver_perfil')
-
+        else:
+            logger.warning("Acción=EDITAR_PERFIL_RECHAZADO | Usuario=%s | ID=%s | Campos_invalidos=%s",
+                           request.user.get_username(), request.user.pk, list(form.errors.keys()))
     else:
         form = EditarPerfilForm(instance=request.user)
     return render(request, 'Usuario/editar_perfil.html', {'form': form})
+
+
 @login_required
 def cambiar_contrasena(request):
     if request.method == 'POST':
@@ -83,13 +117,19 @@ def cambiar_contrasena(request):
         if form.is_valid():
             user = form.save()
             update_session_auth_hash(request, user)
-            messages.success(request, "Contraseña actualizada.")  # esto para las notificaciones
+            transaction.on_commit(lambda: logger.info(
+                "Acción=CAMBIAR_CONTRASENA | Usuario=%s | ID=%s", user.get_username(), user.pk
+            ))
+            messages.success(request, "Contraseña actualizada.")
             return redirect('ver_perfil')
         else:
+            logger.warning("Acción=CAMBIAR_CONTRASENA_RECHAZADO | Usuario=%s | ID=%s | Campos_invalidos=%s",
+                           request.user.get_username(), request.user.pk, list(form.errors.keys()))
+
             for field in form.errors:
                 for error in form.errors[field]:
                     if "muy corta" in error or "too short" in error:
-                        messages.error(request, "Usa al menos 3 caracteres.")  # <- Aquí la personalizas
+                        messages.error(request, "Usa al menos 3 caracteres.")
                     elif field == 'old_password':
                         messages.error(request, "La contraseña actual ingresada es incorrecta.")
                     elif "no coinciden" in error or "do not match" in error:
@@ -121,9 +161,16 @@ def agregar_rol(request):
     if request.method == 'POST':
         form = RolForm(request.POST)
         if form.is_valid():
-            form.save()
-            messages.success(request, "Rol agregado.")  # esto para las notificaciones
+            rol = form.save()
+            transaction.on_commit(lambda: logger.info(
+                "Acción=CREAR_ROL | Usuario=%s | ID=%s | Rol=%r | Rol_ID=%s | Estado=%s",
+                request.user.get_username(), request.user.pk, rol.nombre, rol.pk, rol.estado
+            ))
+            messages.success(request, "Rol agregado.")
             return redirect('listar_roles')
+        else:
+            logger.warning("Acción=CREAR_ROL_RECHAZADO | Usuario=%s | ID=%s | Campos_invalidos=%s",
+                           request.user.get_username(), request.user.pk, list(form.errors.keys()))
     else:
         form = RolForm()
     return render(request, 'Usuario/roles/agregar_rol.html', {'form': form})
@@ -133,11 +180,21 @@ def agregar_rol(request):
 def editar_rol(request, rol_id):
     rol = get_object_or_404(Rol, id=rol_id)
     if request.method == 'POST':
+        nombre_anterior = rol.nombre
+        estado_anterior = rol.estado
         form = RolForm(request.POST, instance=rol)
         if form.is_valid():
-            form.save()
-            messages.success(request, "Rol actualizado.")  # esto para las notificaciones
+            campos_modificados = list(form.changed_data)
+            rol = form.save()
+            transaction.on_commit(lambda: logger.info(
+                "Acción=EDITAR_ROL | Usuario=%s | ID=%s | Rol_ID=%s | Nombre_anterior=%r | Nombre_nuevo=%r | Estado_anterior=%s | Estado_nuevo=%s | Campos_modificados=%s",
+                request.user.get_username(), request.user.pk, rol.pk, nombre_anterior, rol.nombre, estado_anterior, rol.estado, campos_modificados
+            ))
+            messages.success(request, "Rol actualizado.")
             return redirect('listar_roles')
+        else:
+            logger.warning("Acción=EDITAR_ROL_RECHAZADO | Usuario=%s | ID=%s | Rol_ID=%s | Campos_invalidos=%s",
+                           request.user.get_username(), request.user.pk, rol_id, list(form.errors.keys()))
     else:
         form = RolForm(instance=rol)
     return render(request, 'Usuario/roles/editar_rol.html', {'form': form})
@@ -149,10 +206,17 @@ def eliminar_rol(request, rol_id):
 
     # Verificar si el rol tiene usuarios asignados
     if Usuario.objects.filter(rol=rol).exists():
+        logger.warning("Acción=DESACTIVAR_ROL_RECHAZADO | Usuario=%s | ID=%s | Rol=%r | Rol_ID=%s | Motivo=USUARIOS_ASIGNADOS",
+                       request.user.get_username(), request.user.pk, rol.nombre, rol.pk)
         messages.error(request, "No se puede desactivar el rol porque tiene usuarios asignados.")
     else:
+        estado_anterior = rol.estado
         rol.estado = False  # Eliminación lógica
         rol.save()
+        transaction.on_commit(lambda: logger.info(
+            "Acción=DESACTIVAR_ROL | Usuario=%s | ID=%s | Rol=%r | Rol_ID=%s | Estado_anterior=%s | Estado_nuevo=%s",
+            request.user.get_username(), request.user.pk, rol.nombre, rol.pk, estado_anterior, rol.estado
+        ))
         messages.success(request, "Rol desactivado correctamente.")
 
     return redirect('listar_roles')

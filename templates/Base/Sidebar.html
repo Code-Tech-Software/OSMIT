@@ -258,10 +258,10 @@
                         </li>
                     {% endif %}
                     <!-- ==========================================================
-                     REPARTO
-                ========================================================== -->
-                    {% if user|has_role:"Administrador,Producto Terminado,Recursos Humanos" %}
-                        <li class="menu-item menu-item-dropdown {% if request.resolver_match.url_name == 'lista_pedidos_reparto' or request.resolver_match.url_name == 'minibodega_lista' or request.resolver_match.url_name == 'detalle_pedido_reparto' or request.resolver_match.url_name == 'minibodega_detalle' or request.resolver_match.url_name == 'lista_ventas' or request.resolver_match.url_name == 'detalle_venta' or request.resolver_match.url_name == 'lista_devoluciones' or request.resolver_match.url_name == 'detalle_devolucion' %}active{% endif %}">
+                        REPARTO
+                    ========================================================== -->
+                    {% if user|has_role:"Administrador,Producto Terminado,Recursos Humanos,Producción,Producto a Granel" %}
+                        <li class="menu-item menu-item-dropdown {% if request.resolver_match.url_name == 'lista_pedidos_reparto' or request.resolver_match.url_name == 'minibodega_lista' or request.resolver_match.url_name == 'detalle_pedido_reparto' or request.resolver_match.url_name == 'minibodega_detalle' or request.resolver_match.url_name == 'lista_ventas' or request.resolver_match.url_name == 'detalle_venta' or request.resolver_match.url_name == 'lista_devoluciones' or request.resolver_match.url_name == 'detalle_devolucion' or request.resolver_match.url_name == 'resumen_operaciones' or request.resolver_match.url_name == 'lista_cortes_minibodega' or request.resolver_match.url_name == 'realizar_corte_minibodega' %}active{% endif %}">
                             <a href="#" class="menu-link">
                                 <i class="bx bxs-truck"></i>
                                 <span>Reparto</span>
@@ -269,14 +269,23 @@
                             </a>
                             <ul class="sub-menu">
                                 {% if user|has_role:"Administrador,Producto Terminado" %}
-                                    <li><a href="{% url 'lista_pedidos_reparto' %}"
-   class="sub-menu-link">Pedidos Rutas</a></li>
+                                    <li>
+                                        <a href="{% url 'lista_pedidos_reparto' %}"
+                                           class="sub-menu-link">Pedidos Rutas</a>
+                                    </li>
                                 {% endif %}
-                                <li><a href="{% url 'minibodega_lista' %}"
-   class="sub-menu-link">Bodegas de Rutas</a></li>
-                                <li><a href="{% url 'resumen_operaciones' %}"
-   class="sub-menu-link">Resumen de operaciones</a></li>
-                                <li><a href="{% url 'lista_cortes_minibodega' %}" class="sub-menu-link">Cortes</a></li>
+                                <li>
+                                    <a href="{% url 'minibodega_lista' %}" class="sub-menu-link">Bodegas de Rutas</a>
+                                </li>
+                                {% if user|has_role:"Administrador,Producto Terminado,Recursos Humanos" %}
+                                    <li>
+                                        <a href="{% url 'resumen_operaciones' %}"
+                                           class="sub-menu-link">Resumen de operaciones</a>
+                                    </li>
+                                {% endif %}
+                                <li>
+                                    <a href="{% url 'lista_cortes_minibodega' %}" class="sub-menu-link">Cortes</a>
+                                </li>
                             </ul>
                         </li>
                     {% endif %}

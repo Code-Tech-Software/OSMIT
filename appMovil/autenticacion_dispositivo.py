@@ -1,9 +1,27 @@
+import logging
+
 from django.contrib.auth.hashers import check_password
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import BasePermission
 
 from .models import Dispositivo
+
+
+logger_sync = logging.getLogger("osmit.sincronizacion")
+
+
+def registrar_rechazo_dispositivo(request, codigo, motivo, dispositivo=None):
+    """Registra un intento de acceso rechazado sin exponer credenciales."""
+    logger_sync.warning(
+        "Acción=DISPOSITIVO_RECHAZADO | Dispositivo=%r | Dispositivo_ID=%s | Repartidor_ID=%s | Método=%s | Ruta=%s | Motivo=%s",
+        str(codigo or "")[:100],
+        dispositivo.pk if dispositivo else None,
+        dispositivo.repartidor_id if dispositivo else None,
+        request.method,
+        request.path,
+        motivo
+    )
 
 
 def validar_dispositivo(request):
@@ -55,6 +73,9 @@ def validar_dispositivo(request):
     credencial = request.headers.get("X-Credencial")
 
     if not codigo or not credencial:
+        registrar_rechazo_dispositivo(
+            request, codigo, "CREDENCIALES_NO_PROPORCIONADAS"
+        )
         return Response(
             {
                 "success": False,
@@ -66,6 +87,9 @@ def validar_dispositivo(request):
     try:
         dispositivo = Dispositivo.objects.get(codigo=codigo)
     except Dispositivo.DoesNotExist:
+        registrar_rechazo_dispositivo(
+            request, codigo, "DISPOSITIVO_NO_ENCONTRADO"
+        )
         return Response(
             {
                 "success": False,
@@ -75,6 +99,9 @@ def validar_dispositivo(request):
         )
 
     if not dispositivo.activo:
+        registrar_rechazo_dispositivo(
+            request, codigo, "DISPOSITIVO_INACTIVO", dispositivo
+        )
         return Response(
             {
                 "success": False,
@@ -84,6 +111,9 @@ def validar_dispositivo(request):
         )
 
     if not check_password(credencial, dispositivo.credencial_hash):
+        registrar_rechazo_dispositivo(
+            request, codigo, "CREDENCIAL_INCORRECTA", dispositivo
+        )
         return Response(
             {
                 "success": False,
@@ -92,12 +122,14 @@ def validar_dispositivo(request):
             status=status.HTTP_401_UNAUTHORIZED
         )
 
+    request.dispositivo = dispositivo
+
     return None
 
 
 class DispositivoActivoPermission(BasePermission):
     """
-    Permiso personalizado de Django REST Framework para dispositivos activos.
+    Permiso personalizado para dispositivos activos.
 
     Restringe el acceso a los endpoints protegidos, verificando que
     las solicitudes incluyan un código y una credencial válidos.
@@ -115,53 +147,36 @@ class DispositivoActivoPermission(BasePermission):
     message = "Dispositivo no autorizado."
 
     def has_permission(self, request, view):
-        """
-        Determina si el dispositivo tiene autorización para acceder a la API.
-
-        Extrae las credenciales de los encabezados HTTP y verifica
-        su existencia, estado y autenticidad. Si alguna validación
-        falla, establece el mensaje correspondiente y deniega el acceso.
-
-        Args:
-            request (Request): Solicitud HTTP con los encabezados
-                X-Dispositivo y X-Credencial.
-            view (APIView): Vista de Django REST Framework que
-                solicita la verificación del permiso.
-
-        Returns:
-            bool: True si el dispositivo existe, está activo y
-                presenta credenciales válidas; False en caso contrario.
-
-        Ejemplo de encabezados:
-            X-Dispositivo: DISP001
-            X-Credencial: credencial_generada_del_dispositivo
-
-        Notes:
-            - Cuando la validación es exitosa, se asigna el dispositivo
-              autenticado a request.dispositivo.
-            - Los errores de permisos son gestionados por Django REST Framework.
-        """
         codigo = request.headers.get("X-Dispositivo")
         credencial = request.headers.get("X-Credencial")
 
         if not codigo or not credencial:
+            registrar_rechazo_dispositivo(
+                request, codigo, "CREDENCIALES_NO_PROPORCIONADAS"
+            )
             self.message = "Credenciales de dispositivo requeridas."
             return False
 
         try:
             dispositivo = Dispositivo.objects.get(codigo=codigo)
         except Dispositivo.DoesNotExist:
+            registrar_rechazo_dispositivo(
+                request, codigo, "DISPOSITIVO_NO_ENCONTRADO"
+            )
             self.message = "Dispositivo no encontrado."
             return False
 
         if not dispositivo.activo:
+            registrar_rechazo_dispositivo(
+                request, codigo, "DISPOSITIVO_INACTIVO", dispositivo
+            )
             self.message = "El dispositivo se encuentra inactivo."
             return False
 
-        if not check_password(
-            credencial,
-            dispositivo.credencial_hash
-        ):
+        if not check_password(credencial, dispositivo.credencial_hash):
+            registrar_rechazo_dispositivo(
+                request, codigo, "CREDENCIAL_INCORRECTA", dispositivo
+            )
             self.message = "Credencial incorrecta."
             return False
 

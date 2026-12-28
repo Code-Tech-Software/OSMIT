@@ -1,158 +1,651 @@
 /* =========================================================
-   DETALLE DE MINIBODEGA - MODO CLARO
+   VARIABLES - MODO CLARO
    ========================================================= */
-#minibodegaDetail #detalleTable {
+#minibodegaDetail {
+    --mb-superficie: #ffffff;
+    --mb-fondo: #f8f9fa;
+    --mb-encabezado: #f1f3f5;
+    --mb-borde: #dee2e6;
+    --mb-texto: #212529;
+    --mb-texto-secundario: #6c757d;
+    --mb-input: #ffffff;
+    --mb-hover: #e9ecef;
+    --mb-agotado: #dc3545;
     width: 100%;
+    min-width: 0;
+    color: var(--mb-texto);
+}
+
+/* =========================================================
+   VARIABLES - MODO OSCURO
+   ========================================================= */
+html[data-bs-theme="dark"] #minibodegaDetail {
+    --mb-superficie: var(--color-surface, #242424);
+    --mb-fondo: var(--color-bg, #2b2b2b);
+    --mb-encabezado: var(--user-bg-color, #303030);
+    --mb-borde: var(--color-border, #444444);
+    --mb-texto: var(--color-text-primary, #e9ecef);
+    --mb-texto-secundario: var(--color-text-secondary, #adb5bd);
+    --mb-input: var(--user-bg-color, #2b2b2b);
+    --mb-hover: var(--user-bg-color, #363636);
+    --mb-agotado: #ff6b6b;
+}
+
+/* =========================================================
+   ENCABEZADO
+   ========================================================= */
+#minibodegaDetail .encabezado-detalle {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+#minibodegaDetail .section-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    margin: 0;
+    font-size: 1.1rem;
+}
+
+#minibodegaDetail .btn-volver {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 8px 14px;
+}
+
+/* =========================================================
+   CONTENEDOR PRINCIPAL
+   ========================================================= */
+#minibodegaDetail .custom-card {
+    width: 100%;
+    min-width: 0;
+    padding: 20px;
+    background-color: var(--mb-superficie);
+    color: var(--mb-texto);
+    border: 1px solid var(--mb-borde);
+    border-radius: 10px;
+    box-sizing: border-box;
+}
+
+#minibodegaDetail h5 {
+    color: var(--mb-texto);
+}
+
+#minibodegaDetail .text-secondary,
+#minibodegaDetail .text-muted {
+    color: var(--mb-texto-secundario) !important;
+}
+
+#minibodegaDetail hr {
+    border-color: var(--mb-borde);
+}
+
+/* =========================================================
+   INFORMACIÓN GENERAL
+   ========================================================= */
+#minibodegaDetail .encabezado-informacion {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+#minibodegaDetail .informacion-general {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 20px;
+    padding: 16px;
+    background-color: var(--mb-fondo);
+    border: 1px solid var(--mb-borde);
+    border-radius: 8px;
+}
+
+#minibodegaDetail .informacion-item {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+#minibodegaDetail .informacion-etiqueta {
+    color: var(--mb-texto-secundario);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+#minibodegaDetail .informacion-valor {
+    color: var(--mb-texto);
+    font-size: 0.95rem;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+#minibodegaDetail .informacion-actualizacion {
+    grid-column: span 3;
+}
+
+#minibodegaDetail .informacion-valor .badge {
+    padding: 6px 10px !important;
+    font-size: 0.75rem;
+}
+
+#minibodegaDetail #btnActivarMinibodega {
+    min-height: 36px;
+    white-space: nowrap;
+}
+
+/* =========================================================
+   TABLA DE PRODUCTOS
+   ========================================================= */
+#minibodegaDetail .table-responsive {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+#minibodegaDetail #detalleTable {
+    width: 100% !important;
+    margin-bottom: 0;
+    font-size: 0.875rem;
+    --bs-table-bg: var(--mb-superficie);
+    --bs-table-color: var(--mb-texto);
+    --bs-table-border-color: var(--mb-borde);
+    --bs-table-striped-bg: var(--mb-fondo);
+    --bs-table-striped-color: var(--mb-texto);
+    --bs-table-hover-bg: var(--mb-hover);
+    --bs-table-hover-color: var(--mb-texto);
 }
 
 #minibodegaDetail #detalleTable th,
 #minibodegaDetail #detalleTable td {
     vertical-align: middle;
+    border-color: var(--mb-borde);
 }
 
-#minibodegaDetail #detalleTable td:last-child {
+#minibodegaDetail #detalleTable thead th {
+    padding: 12px 10px;
+    background-color: var(--mb-encabezado);
+    color: var(--mb-texto);
+    font-weight: 600;
+}
+
+#minibodegaDetail #detalleTable tbody td {
+    padding: 10px;
+    color: var(--mb-texto);
+    background-color: var(--mb-superficie);
+    box-shadow: none !important;
+}
+
+#minibodegaDetail #detalleTable tbody tr:nth-of-type(odd) td {
+    background-color: var(--mb-fondo);
+}
+
+#minibodegaDetail #detalleTable tbody tr:hover td {
+    background-color: var(--mb-hover);
+}
+
+#minibodegaDetail #detalleTable .nombre-producto {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+#minibodegaDetail #detalleTable .cantidad-producto {
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
 
+#minibodegaDetail #detalleTable .text-danger {
+    color: var(--mb-agotado) !important;
+}
+
+/* =========================================================
+   ENCABEZADOS Y COLUMNAS
+   ========================================================= */
+#minibodegaDetail .encabezado-corto {
+    display: none;
+}
+
+#minibodegaDetail #detalleTable .col-producto {
+    width: 35%;
+}
+
+#minibodegaDetail #detalleTable .col-inicial,
+#minibodegaDetail #detalleTable .col-actual {
+    width: 15%;
+}
+
+#minibodegaDetail #detalleTable .col-actualizacion {
+    width: 20%;
+}
+
+#minibodegaDetail #detalleTable .col-acciones {
+    width: 15%;
+    white-space: nowrap;
+}
+
+/* =========================================================
+   FECHA DE ACTUALIZACIÓN
+   ========================================================= */
+#minibodegaDetail .fecha-actualizacion {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    white-space: nowrap;
+}
+
+#minibodegaDetail .fecha-hora {
+    color: var(--mb-texto-secundario);
+}
+
+/* =========================================================
+   ACCIONES
+   ========================================================= */
 #minibodegaDetail .btn-regresar-producto {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 6px 10px;
+    border-radius: 5px;
     white-space: nowrap;
 }
 
-/* =========================================================
-   DETALLE DE MINIBODEGA - MODO OSCURO
-   ========================================================= */
-html[data-bs-theme="dark"] #minibodegaDetail .custom-card {
-    background-color: var(--color-surface) !important;
-    color: var(--color-text-primary) !important;
-    border-color: var(--color-border) !important;
+#minibodegaDetail .estado-vaciado {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
 }
 
-html[data-bs-theme="dark"] #minibodegaDetail .row.border {
-    background-color: var(--color-bg) !important;
-    border-color: var(--color-border) !important;
-}
-
-html[data-bs-theme="dark"] #minibodegaDetail h5,
-html[data-bs-theme="dark"] #minibodegaDetail .fw-medium,
-html[data-bs-theme="dark"] #minibodegaDetail .fw-semibold {
-    color: var(--color-text-primary) !important;
-}
-
-html[data-bs-theme="dark"] #minibodegaDetail .text-secondary,
-html[data-bs-theme="dark"] #minibodegaDetail .text-muted {
-    color: var(--color-text-secondary) !important;
-}
-
-html[data-bs-theme="dark"] #minibodegaDetail hr {
-    border-color: var(--color-border) !important;
+#minibodegaDetail .icono-agotado {
+    font-size: 0.85rem;
 }
 
 /* =========================================================
-   DATATABLES - MODO OSCURO
+   DATATABLES - CONTROLES
    ========================================================= */
-html[data-bs-theme="dark"] #minibodegaDetail .dt-container {
-    color: var(--color-text-primary) !important;
+#minibodegaDetail .dt-container {
+    width: 100%;
+    min-width: 0;
+    color: var(--mb-texto);
 }
 
-html[data-bs-theme="dark"] #minibodegaDetail .dt-container .dt-input {
-    background-color: var(--user-bg-color) !important;
-    color: var(--color-text-primary) !important;
-    border: 1px solid var(--color-border) !important;
+#minibodegaDetail .dt-container .dt-layout-row {
+    margin: 14px 0;
 }
 
-html[data-bs-theme="dark"] #minibodegaDetail .dt-container .dt-input:focus {
+#minibodegaDetail .dt-container .dt-layout-row:first-child {
+    margin-top: 0;
+}
+
+#minibodegaDetail .dt-container .dt-layout-row:last-child {
+    margin-bottom: 0;
+}
+
+#minibodegaDetail .dt-container .dt-input {
+    min-height: 36px;
+    padding: 6px 10px;
+    background-color: var(--mb-input) !important;
+    color: var(--mb-texto) !important;
+    border: 1px solid var(--mb-borde) !important;
+    border-radius: 6px;
+    font-size: 0.875rem;
+}
+
+#minibodegaDetail .dt-container .dt-input:focus {
     border-color: #6ea8fe !important;
     outline: none;
 }
 
-html[data-bs-theme="dark"] #minibodegaDetail .dt-container .dt-input::placeholder {
-    color: var(--color-text-secondary) !important;
+#minibodegaDetail .dt-container .dt-input::placeholder {
+    color: var(--mb-texto-secundario);
 }
 
-html[data-bs-theme="dark"] #minibodegaDetail .dt-container .dt-info,
-html[data-bs-theme="dark"] #minibodegaDetail .dt-container .dt-length,
-html[data-bs-theme="dark"] #minibodegaDetail .dt-container .dt-search {
-    color: var(--color-text-secondary) !important;
+#minibodegaDetail .dt-length,
+#minibodegaDetail .dt-search {
+    color: var(--mb-texto);
+    font-size: 0.875rem;
 }
 
-html[data-bs-theme="dark"] #minibodegaDetail .dt-container .dt-paging .dt-paging-button {
-    color: var(--color-text-primary) !important;
-    background: var(--user-bg-color) !important;
-    border: 1px solid var(--color-border) !important;
+#minibodegaDetail .dt-search input {
+    width: 220px;
+    max-width: 100%;
+    margin-left: 8px;
 }
 
-html[data-bs-theme="dark"] #minibodegaDetail .dt-container .dt-paging .dt-paging-button:hover:not(.disabled) {
-    background: var(--color-border) !important;
-    color: var(--color-text-primary) !important;
+#minibodegaDetail .dt-info {
+    color: var(--mb-texto-secundario);
+    font-size: 0.8rem;
 }
 
-html[data-bs-theme="dark"] #minibodegaDetail .dt-container .dt-paging .dt-paging-button.current {
-    background: var(--color-border) !important;
-    color: var(--color-text-primary) !important;
+/* =========================================================
+   DATATABLES - PAGINACIÓN
+   ========================================================= */
+#minibodegaDetail .dt-container .dt-paging .dt-paging-button {
+    min-width: 34px;
+    min-height: 34px;
+    margin: 2px;
+    padding: 6px 9px;
+    color: var(--mb-texto) !important;
+    background: var(--mb-input) !important;
+    border: 1px solid var(--mb-borde) !important;
+    border-radius: 5px;
+    box-shadow: none;
 }
 
-html[data-bs-theme="dark"] #minibodegaDetail .dt-container .dt-paging .dt-paging-button.disabled {
+#minibodegaDetail .dt-container .dt-paging .dt-paging-button:hover:not(.disabled) {
+    background: var(--mb-hover) !important;
+    color: var(--mb-texto) !important;
+}
+
+#minibodegaDetail .dt-container .dt-paging .dt-paging-button.current,
+#minibodegaDetail .dt-container .dt-paging .dt-paging-button.current:hover {
+    background: #0d6efd !important;
+    color: #ffffff !important;
+    border-color: #0d6efd !important;
+}
+
+#minibodegaDetail .dt-container .dt-paging .dt-paging-button.disabled {
     background: transparent !important;
-    color: var(--color-text-secondary) !important;
+    color: var(--mb-texto-secundario) !important;
     border-color: transparent !important;
     opacity: 0.5;
 }
 
 /* =========================================================
-   TABLA - MODO OSCURO
+   TABLETS Y CELULARES - TABLA COMPACTA
    ========================================================= */
-html[data-bs-theme="dark"] #minibodegaDetail #detalleTable {
-    --bs-table-bg: var(--color-surface);
-    --bs-table-color: var(--color-text-primary);
-    --bs-table-border-color: var(--color-border);
-    --bs-table-striped-bg: var(--color-bg);
-    --bs-table-striped-color: var(--color-text-primary);
-    --bs-table-hover-bg: var(--user-bg-color);
-    --bs-table-hover-color: var(--color-text-primary);
-
-    background-color: var(--color-surface) !important;
-    color: var(--color-text-primary) !important;
-    border-color: var(--color-border) !important;
-}
-
-html[data-bs-theme="dark"] #minibodegaDetail #detalleTable thead th {
-    background-color: var(--user-bg-color) !important;
-    color: var(--color-text-primary) !important;
-    border-color: var(--color-border) !important;
-}
-
-html[data-bs-theme="dark"] #minibodegaDetail #detalleTable tbody td {
-    background-color: var(--color-surface) !important;
-    color: var(--color-text-primary) !important;
-    border-color: var(--color-border) !important;
-    box-shadow: none !important;
-}
-
-html[data-bs-theme="dark"] #minibodegaDetail #detalleTable tbody tr:nth-of-type(odd) td {
-    background-color: var(--color-bg) !important;
-}
-
-html[data-bs-theme="dark"] #minibodegaDetail #detalleTable tbody tr:hover td {
-    background-color: var(--user-bg-color) !important;
-}
-
-html[data-bs-theme="dark"] #minibodegaDetail #detalleTable tbody td .text-danger {
-    color: #ff6b6b !important;
-}
-
-html[data-bs-theme="dark"] #minibodegaDetail #detalleTable tbody td .text-muted {
-    color: var(--color-text-secondary) !important;
-}
-
-/* =========================================================
-   RESPONSIVE
-   ========================================================= */
-@media (max-width: 768px) {
+@media (max-width: 1199.98px) {
     #minibodegaDetail .custom-card {
-        padding: 15px;
+        padding: 14px;
     }
 
     #minibodegaDetail #detalleTable {
-        font-size: 0.875rem;
+        font-size: 0.8rem;
+        table-layout: fixed;
+    }
+
+    #minibodegaDetail #detalleTable thead th {
+        padding: 9px 6px;
+    }
+
+    #minibodegaDetail #detalleTable tbody td {
+        padding: 7px 6px;
+    }
+
+    #minibodegaDetail .encabezado-completo {
+        display: none;
+    }
+
+    #minibodegaDetail .encabezado-corto {
+        display: inline;
+    }
+
+    #minibodegaDetail #detalleTable .col-producto {
+        width: 40%;
+    }
+
+    #minibodegaDetail #detalleTable .col-inicial,
+    #minibodegaDetail #detalleTable .col-actual {
+        width: 15%;
+    }
+
+    #minibodegaDetail #detalleTable .col-actualizacion {
+        width: 20%;
+    }
+
+    #minibodegaDetail #detalleTable .col-acciones {
+        width: 10%;
+    }
+
+    #minibodegaDetail .fecha-actualizacion {
+        flex-direction: column;
+        gap: 2px;
+        font-size: 0.75rem;
+    }
+
+    #minibodegaDetail .texto-accion {
+        display: none;
+    }
+
+    #minibodegaDetail .btn-regresar-producto {
+        width: 36px;
+        height: 36px;
+        padding: 0;
+    }
+
+    #minibodegaDetail .btn-regresar-producto i,
+    #minibodegaDetail .estado-vaciado i {
+        font-size: 1rem;
+    }
+
+    #minibodegaDetail .icono-agotado {
+        display: none;
+    }
+
+    #minibodegaDetail .dt-search input {
+        width: 180px;
+    }
+}
+
+/* =========================================================
+   CELULARES
+   ========================================================= */
+@media (max-width: 767.98px) {
+
+    /* Encabezado */
+    #minibodegaDetail .encabezado-detalle {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+    }
+
+    #minibodegaDetail .section-title {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+    }
+
+    #minibodegaDetail .separador-titulo {
+        display: none;
+    }
+
+    #minibodegaDetail .section-title .text-secondary {
+        font-size: 0.95rem;
+    }
+
+    #minibodegaDetail .btn-volver {
+        width: 100%;
+        min-height: 44px;
+    }
+
+    #minibodegaDetail .custom-card {
+        padding: 10px;
+        margin-top: 16px !important;
+    }
+
+    /* Información general */
+    #minibodegaDetail .encabezado-informacion h5,
+    #minibodegaDetail .titulo-productos {
+        font-size: 1rem;
+    }
+
+    #minibodegaDetail .informacion-general {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px 10px;
+        padding: 12px;
+    }
+
+    #minibodegaDetail .informacion-etiqueta {
+        font-size: 0.75rem;
+    }
+
+    #minibodegaDetail .informacion-valor {
+        font-size: 0.85rem;
+    }
+
+    #minibodegaDetail .informacion-actualizacion {
+        grid-column: span 1;
+    }
+
+    #minibodegaDetail #btnActivarMinibodega {
+        width: 100%;
+        min-height: 44px;
+    }
+
+    #minibodegaDetail hr {
+        margin: 18px 0 !important;
+    }
+
+    /* Tabla compacta */
+    #minibodegaDetail #detalleTable {
+        font-size: 0.78rem;
+        table-layout: fixed;
+    }
+
+    #minibodegaDetail #detalleTable thead th {
+        padding: 8px 4px;
+        font-size: 0.75rem;
+    }
+
+    #minibodegaDetail #detalleTable tbody td {
+        padding: 5px 4px;
+        line-height: 1.25;
+    }
+
+    #minibodegaDetail #detalleTable .col-producto {
+        width: 46%;
+    }
+
+    #minibodegaDetail #detalleTable .col-inicial,
+    #minibodegaDetail #detalleTable .col-actual {
+        width: 18%;
+    }
+
+    #minibodegaDetail #detalleTable .col-acciones {
+        width: 18%;
+    }
+
+    #minibodegaDetail #detalleTable .col-actualizacion {
+        display: none !important;
+    }
+
+    #minibodegaDetail #detalleTable .nombre-producto {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    #minibodegaDetail #detalleTable .cantidad-producto {
+        font-size: 0.8rem;
+    }
+
+    #minibodegaDetail .btn-regresar-producto {
+        width: 36px;
+        height: 36px;
+    }
+
+    /* DataTables */
+    #minibodegaDetail .dt-container .dt-layout-row {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+        margin: 12px 0;
+    }
+
+    #minibodegaDetail .dt-container .dt-layout-cell {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        padding: 0;
+        margin: 0;
+        text-align: left;
+    }
+
+    #minibodegaDetail .dt-length {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    #minibodegaDetail .dt-length select {
+        min-height: 40px;
+        margin: 0;
+    }
+
+    #minibodegaDetail .dt-search {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+    }
+
+    #minibodegaDetail .dt-search label {
+        flex-shrink: 0;
+    }
+
+    #minibodegaDetail .dt-search input {
+        flex: 1;
+        width: 100%;
+        min-width: 0;
+        min-height: 40px;
+        margin: 0;
+        font-size: 16px;
+    }
+
+    #minibodegaDetail .dt-info,
+    #minibodegaDetail .dt-paging {
+        text-align: center;
+    }
+
+    #minibodegaDetail .dt-paging nav {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 4px;
+    }
+
+    #minibodegaDetail .dt-container .dt-paging .dt-paging-button {
+        min-width: 36px;
+        min-height: 36px;
+        margin: 0;
+    }
+}
+
+/* =========================================================
+   CELULARES PEQUEÑOS
+   ========================================================= */
+@media (max-width: 359.98px) {
+    #minibodegaDetail .custom-card {
+        padding: 6px;
+    }
+
+    #minibodegaDetail #detalleTable {
+        font-size: 0.72rem;
+    }
+
+    #minibodegaDetail #detalleTable thead th {
+        font-size: 0.7rem;
+    }
+
+    #minibodegaDetail #detalleTable tbody td {
+        padding: 5px 3px;
+    }
+
+    #minibodegaDetail .btn-regresar-producto {
+        width: 32px;
+        height: 32px;
     }
 }

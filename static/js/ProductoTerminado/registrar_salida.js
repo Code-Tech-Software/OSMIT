@@ -17,6 +17,35 @@ $(document).ready(function () {
     const confirmModal = bootstrap.Modal.getOrCreateInstance(confirmModalElement);
     const notyf = new Notyf({ duration: 3000, position: { x: 'right', y: 'bottom' }, dismissible: true });
 
+    // =========================================================
+    // CONFIGURACIÓN DE REVISIÓN OBLIGATORIA
+    // =========================================================
+
+    const requiereRevisionObligatoria =
+        contenedor.dataset.revisionObligatoria === 'true';
+
+    const TIEMPO_REVISION = 15; // Tiempo en segundos para la revisión obligatoria
+
+    const textoTemporizador =
+        document.getElementById('textoTemporizador');
+
+    const iconoTemporizador =
+        document.getElementById('iconoTemporizador');
+
+    const progresoRevision =
+        document.getElementById('progresoRevision');
+
+    const textoScrollRevision =
+        document.getElementById('textoScrollRevision');
+
+    const iconoScrollRevision =
+        document.getElementById('iconoScrollRevision');
+
+    let intervaloRevision = null;
+    let tiempoCompletado = false;
+    let scrollCompletado = false;
+    let revisionActiva = false;
+
     window.productosDT = $('#productosTable').DataTable({
         pageLength: 50,
         responsive: true,
@@ -409,6 +438,206 @@ $(document).ready(function () {
     });
 
     // =========================================================
+    // TEMPORIZADOR Y REVISIÓN OBLIGATORIA DEL RESUMEN
+    // =========================================================
+
+    // Detener el temporizador de revisión
+    function detenerTemporizadorRevision() {
+        if (intervaloRevision !== null) {
+            clearInterval(intervaloRevision);
+            intervaloRevision = null;
+        }
+    }
+
+    // Comprobar si se cumplieron las condiciones de revisión
+    function revisionSalidaCompletada() {
+        return !requiereRevisionObligatoria ||
+            (
+                revisionActiva &&
+                tiempoCompletado &&
+                scrollCompletado
+            );
+    }
+
+    // Actualizar el estado del botón de confirmación
+    function actualizarBotonConfirmacion() {
+        confirmSubmit.disabled = !revisionSalidaCompletada();
+    }
+
+    // Verificar si el usuario llegó al final del resumen
+    function verificarScrollRevision() {
+        if (!requiereRevisionObligatoria || !revisionActiva) {
+            return;
+        }
+
+        const tolerancia = 3;
+
+        const tieneScroll =
+            resumenSalida.scrollHeight >
+            resumenSalida.clientHeight + tolerancia;
+
+        const llegoAlFinal =
+            resumenSalida.scrollTop + resumenSalida.clientHeight >=
+            resumenSalida.scrollHeight - tolerancia;
+
+        // Si todos los productos están visibles,
+        // no es necesario realizar desplazamiento.
+        if (!tieneScroll || llegoAlFinal) {
+            scrollCompletado = true;
+        }
+
+        if (scrollCompletado) {
+
+            textoScrollRevision.textContent = tieneScroll
+                ? 'Llegaste al final del resumen.'
+                : 'Todos los productos están visibles.';
+
+            iconoScrollRevision.className =
+                'bi bi-check-circle-fill text-success';
+
+        } else {
+
+            textoScrollRevision.textContent =
+                'Desplázate hasta el final del resumen.';
+
+            iconoScrollRevision.className =
+                'bi bi-arrow-down-circle';
+        }
+
+        actualizarBotonConfirmacion();
+    }
+
+    // Iniciar el proceso de revisión obligatoria
+    function iniciarRevisionSalida() {
+        detenerTemporizadorRevision();
+
+        // Los administradores conservan el comportamiento habitual.
+        if (!requiereRevisionObligatoria) {
+            confirmSubmit.disabled = false;
+            return;
+        }
+
+        revisionActiva = true;
+        tiempoCompletado = false;
+        scrollCompletado = false;
+
+        // Reiniciar la posición del resumen
+        resumenSalida.scrollTop = 0;
+
+        // Bloquear el botón de confirmación
+        confirmSubmit.disabled = true;
+
+        // Reiniciar el texto y el icono del temporizador
+        textoTemporizador.textContent =
+            `Tiempo de espera: ${TIEMPO_REVISION} segundos`;
+
+        iconoTemporizador.className = 'bi bi-clock';
+
+        // Reiniciar la barra de progreso
+        progresoRevision.style.width = '0%';
+        progresoRevision.classList.remove('bg-success');
+        progresoRevision.classList.add('bg-warning');
+
+        // Comprobar si el resumen necesita desplazamiento
+        verificarScrollRevision();
+
+        const inicioRevision = performance.now();
+        const duracionRevision = TIEMPO_REVISION * 1000;
+
+        intervaloRevision = setInterval(function () {
+
+            const transcurrido = Math.min(
+                performance.now() - inicioRevision,
+                duracionRevision
+            );
+
+            const segundosRestantes = Math.ceil(
+                (duracionRevision - transcurrido) / 1000
+            );
+
+            const porcentaje =
+                (transcurrido / duracionRevision) * 100;
+
+            // Actualizar la barra de progreso
+            progresoRevision.style.width = `${porcentaje}%`;
+
+            if (segundosRestantes > 0) {
+
+                textoTemporizador.textContent =
+                    `Tiempo de espera: ${segundosRestantes} segundos`;
+
+            } else {
+
+                tiempoCompletado = true;
+
+                textoTemporizador.textContent =
+                    'Tiempo de revisión completado.';
+
+                iconoTemporizador.className =
+                    'bi bi-check-circle-fill text-success';
+
+                progresoRevision.style.width = '100%';
+                progresoRevision.classList.remove('bg-warning');
+                progresoRevision.classList.add('bg-success');
+
+                detenerTemporizadorRevision();
+            }
+
+            actualizarBotonConfirmacion();
+
+        }, 100);
+    }
+
+    // Detectar el desplazamiento dentro del resumen
+    resumenSalida.addEventListener(
+        'scroll',
+        verificarScrollRevision,
+        { passive: true }
+    );
+
+    // Comprobar nuevamente si cambia el tamaño de la pantalla
+    window.addEventListener(
+        'resize',
+        verificarScrollRevision
+    );
+
+    // Bloquear el botón antes de mostrar el modal
+    confirmModalElement.addEventListener(
+        'show.bs.modal',
+        function () {
+
+            if (!requiereRevisionObligatoria) return;
+
+            detenerTemporizadorRevision();
+
+            revisionActiva = false;
+            tiempoCompletado = false;
+            scrollCompletado = false;
+
+            confirmSubmit.disabled = true;
+        }
+    );
+
+    // Iniciar el temporizador cuando el modal sea visible
+    confirmModalElement.addEventListener(
+        'shown.bs.modal',
+        iniciarRevisionSalida
+    );
+
+    // Detener y reiniciar la revisión al cerrar el modal
+    confirmModalElement.addEventListener(
+        'hide.bs.modal',
+        function () {
+
+            detenerTemporizadorRevision();
+
+            revisionActiva = false;
+            tiempoCompletado = false;
+            scrollCompletado = false;
+        }
+    );
+
+    // =========================================================
     // VALIDAR PRODUCTOS Y PREPARAR EL MODAL
     // =========================================================
 
@@ -536,6 +765,14 @@ $(document).ready(function () {
 
     confirmSubmit.addEventListener('click', async function () {
         if (registrandoSalida || comprobandoAdvertencia) return;
+
+        // Validar que se completó la revisión obligatoria
+        if (!revisionSalidaCompletada()) {
+            notyf.error(
+                'Debes completar la revisión antes de registrar la salida.'
+            );
+            return;
+        }
 
         // Validar nuevamente el modo de aplicación
         if (destinoSelect?.value === 'opcion1' && !obtenerModoAplicacion()) {

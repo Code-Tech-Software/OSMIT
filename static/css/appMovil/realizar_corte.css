@@ -411,3 +411,545 @@ html[data-bs-theme="dark"] #realizarCorteMinibodega #tablaCorte tbody tr:hover t
     -webkit-appearance: none;
     margin: 0;
 }
+
+
+/* =========================================================
+   VARIABLES PARA LAS VISTAS DEL INVENTARIO
+   ========================================================= */
+#realizarCorteMinibodega {
+    --corte-superficie: #ffffff;
+    --corte-secundario: #f1f3f5;
+    --corte-encabezado: #e9ecef;
+    --corte-borde: #dee2e6;
+    --corte-texto: #212529;
+    --corte-texto-secundario: #6c757d;
+
+    --corte-faltante-bg: #fce8e8;
+    --corte-faltante-texto: #b02a37;
+    --corte-faltante-borde: #e5a5ab;
+
+    --corte-sobrante-bg: #e3f3e9;
+    --corte-sobrante-texto: #146c43;
+    --corte-sobrante-borde: #a3cfbb;
+}
+
+/* =========================================================
+   SELECTOR DE VISTAS
+   ========================================================= */
+#realizarCorteMinibodega .controles-inventario {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 15px;
+}
+
+#realizarCorteMinibodega .selector-vista .btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 0.875rem;
+    min-height: 38px;
+}
+
+#realizarCorteMinibodega .selector-vista .btn i {
+    font-size: 1rem;
+}
+
+/* =========================================================
+   RESUMEN DE DIFERENCIAS
+   ========================================================= */
+#realizarCorteMinibodega .resumen-corte {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+
+#realizarCorteMinibodega .indicador-corte {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 15px;
+    border: 1px solid var(--corte-borde);
+    border-radius: 8px;
+    background-color: var(--corte-secundario);
+}
+
+#realizarCorteMinibodega .indicador-corte span {
+    font-size: 0.875rem;
+    font-weight: 500;
+}
+
+#realizarCorteMinibodega .indicador-corte strong {
+    font-size: 1.4rem;
+    line-height: 1;
+}
+
+#realizarCorteMinibodega .indicador-correcto {
+    color: var(--corte-texto);
+}
+
+#realizarCorteMinibodega .indicador-faltante {
+    background-color: var(--corte-faltante-bg);
+    color: var(--corte-faltante-texto);
+    border-color: var(--corte-faltante-borde);
+}
+
+#realizarCorteMinibodega .indicador-sobrante {
+    background-color: var(--corte-sobrante-bg);
+    color: var(--corte-sobrante-texto);
+    border-color: var(--corte-sobrante-borde);
+}
+
+/* =========================================================
+   DIFERENCIAS - VISTA TRADICIONAL
+   ========================================================= */
+#realizarCorteMinibodega .celda-diferencia {
+    text-align: center;
+    width: 100px;
+    font-weight: 600;
+}
+
+#realizarCorteMinibodega .valor-diferencia {
+    display: inline-block;
+    min-width: 35px;
+    padding: 4px 8px;
+    border-radius: 5px;
+    text-align: center;
+}
+
+#realizarCorteMinibodega .stock-correcto .valor-diferencia {
+    color: var(--corte-texto-secundario);
+}
+
+#realizarCorteMinibodega .stock-faltante .valor-diferencia {
+    background-color: var(--corte-faltante-bg);
+    color: var(--corte-faltante-texto);
+}
+
+#realizarCorteMinibodega .stock-sobrante .valor-diferencia {
+    background-color: var(--corte-sobrante-bg);
+    color: var(--corte-sobrante-texto);
+}
+
+#realizarCorteMinibodega .stock-faltante .input-stock-real {
+    border-color: var(--corte-faltante-borde) !important;
+}
+
+#realizarCorteMinibodega .stock-sobrante .input-stock-real {
+    border-color: var(--corte-sobrante-borde) !important;
+}
+
+/* =========================================================
+   LEYENDA DE LA VISTA MATRICIAL
+   ========================================================= */
+#realizarCorteMinibodega .leyenda-matricial {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 20px;
+}
+
+#realizarCorteMinibodega .referencia-matricial {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    color: var(--corte-texto-secundario);
+}
+
+#realizarCorteMinibodega .ejemplo-teorico,
+#realizarCorteMinibodega .ejemplo-real,
+#realizarCorteMinibodega .ejemplo-faltante,
+#realizarCorteMinibodega .ejemplo-sobrante {
+    min-width: 32px;
+    padding: 4px 6px;
+    border-radius: 4px;
+    text-align: center;
+    font-weight: 600;
+}
+
+#realizarCorteMinibodega .ejemplo-teorico {
+    background-color: var(--corte-secundario);
+    color: var(--corte-texto);
+}
+
+#realizarCorteMinibodega .ejemplo-real {
+    background-color: var(--corte-superficie);
+    border: 1px solid var(--corte-borde);
+    color: var(--corte-texto);
+}
+
+#realizarCorteMinibodega .ejemplo-faltante {
+    background-color: var(--corte-faltante-bg);
+    color: var(--corte-faltante-texto);
+}
+
+#realizarCorteMinibodega .ejemplo-sobrante {
+    background-color: var(--corte-sobrante-bg);
+    color: var(--corte-sobrante-texto);
+}
+
+/* =========================================================
+   CONTENEDOR DE LA TABLA MATRICIAL
+   ========================================================= */
+#realizarCorteMinibodega .contenedor-tabla-matricial {
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--corte-borde);
+    border-radius: 6px;
+    -webkit-overflow-scrolling: touch;
+}
+
+#realizarCorteMinibodega .aviso-desplazamiento {
+    font-size: 0.8rem;
+    color: var(--corte-texto-secundario);
+}
+
+#realizarCorteMinibodega #tablaCorteMatricial {
+    width: max-content;
+    min-width: 100%;
+    margin-bottom: 0;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.875rem;
+
+    --bs-table-bg: var(--corte-superficie);
+    --bs-table-color: var(--corte-texto);
+    --bs-table-border-color: var(--corte-borde);
+}
+
+#realizarCorteMinibodega #tablaCorteMatricial th,
+#realizarCorteMinibodega #tablaCorteMatricial td {
+    vertical-align: middle;
+    border-color: var(--corte-borde);
+    border-width: 0 1px 1px 0;
+    box-shadow: none;
+}
+
+/* =========================================================
+   ENCABEZADOS FIJOS
+   ========================================================= */
+#realizarCorteMinibodega #tablaCorteMatricial thead th {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    padding: 12px 8px;
+    text-align: center;
+    background-color: var(--corte-encabezado);
+    color: var(--corte-texto);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+#realizarCorteMinibodega .presentacion-matricial {
+    min-width: 115px;
+}
+
+/* =========================================================
+   COLUMNA FIJA DE PRODUCTOS
+   ========================================================= */
+#realizarCorteMinibodega #tablaCorteMatricial .producto-matricial {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    min-width: 180px;
+    max-width: 180px;
+    padding: 10px;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background-color: var(--corte-secundario);
+    color: var(--corte-texto);
+    font-weight: 600;
+    border-right: 2px solid var(--corte-borde);
+}
+
+#realizarCorteMinibodega #tablaCorteMatricial thead .producto-matricial {
+    z-index: 5;
+    background-color: var(--corte-encabezado);
+}
+
+/* =========================================================
+   CELDAS DE INVENTARIO MATRICIAL
+   ========================================================= */
+#realizarCorteMinibodega .celda-matricial {
+    min-width: 115px;
+    padding: 5px;
+    background-color: var(--corte-superficie);
+}
+
+#realizarCorteMinibodega .bloque-stock-matricial {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 5px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+}
+
+#realizarCorteMinibodega .bloque-stock-matricial
++ .bloque-stock-matricial {
+    margin-top: 5px;
+}
+
+#realizarCorteMinibodega .cantidades-matriciales {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+}
+
+#realizarCorteMinibodega .stock-teorico-matricial {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 30px;
+    min-height: 34px;
+    padding: 3px 5px;
+    background-color: var(--corte-secundario);
+    color: var(--corte-texto);
+    border-radius: 4px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+#realizarCorteMinibodega .stock-real-matricial {
+    width: 55px;
+    min-width: 55px;
+}
+
+#realizarCorteMinibodega .stock-real-matricial input {
+    width: 100%;
+    min-width: 0;
+    min-height: 34px;
+    padding: 4px;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+#realizarCorteMinibodega .diferencia-matricial {
+    display: block;
+    min-height: 16px;
+    font-size: 0.75rem;
+    line-height: 16px;
+    text-align: center;
+    font-weight: 600;
+    color: var(--corte-texto-secundario);
+}
+
+/* =========================================================
+   PRESENTACIONES NO DISPONIBLES
+   ========================================================= */
+#realizarCorteMinibodega .celda-no-disponible {
+    text-align: center;
+    background-color: var(--corte-secundario) !important;
+    color: var(--corte-texto-secundario) !important;
+    font-size: 1rem;
+}
+
+/* =========================================================
+   FALTANTES Y SOBRANTES - VISTA MATRICIAL
+   ========================================================= */
+#realizarCorteMinibodega .bloque-stock-matricial.stock-faltante {
+    background-color: var(--corte-faltante-bg);
+    border-color: var(--corte-faltante-borde);
+}
+
+#realizarCorteMinibodega .bloque-stock-matricial.stock-sobrante {
+    background-color: var(--corte-sobrante-bg);
+    border-color: var(--corte-sobrante-borde);
+}
+
+#realizarCorteMinibodega .stock-faltante .diferencia-matricial {
+    color: var(--corte-faltante-texto);
+}
+
+#realizarCorteMinibodega .stock-sobrante .diferencia-matricial {
+    color: var(--corte-sobrante-texto);
+}
+
+/* =========================================================
+   MODO OSCURO
+   ========================================================= */
+html[data-bs-theme="dark"] #realizarCorteMinibodega {
+    --corte-superficie: var(--color-surface, #242424);
+    --corte-secundario: var(--color-bg, #2b2b2b);
+    --corte-encabezado: var(--user-bg-color, #303030);
+    --corte-borde: var(--color-border, #444444);
+    --corte-texto: var(--color-text-primary, #e9ecef);
+    --corte-texto-secundario: var(--color-text-secondary, #adb5bd);
+
+    --corte-faltante-bg: #42262a;
+    --corte-faltante-texto: #f1aeb5;
+    --corte-faltante-borde: #87434b;
+
+    --corte-sobrante-bg: #203a2c;
+    --corte-sobrante-texto: #a3cfbb;
+    --corte-sobrante-borde: #38664d;
+}
+
+html[data-bs-theme="dark"] #realizarCorteMinibodega #tablaCorteMatricial {
+    background-color: var(--corte-superficie);
+    color: var(--corte-texto);
+}
+
+html[data-bs-theme="dark"] #realizarCorteMinibodega #tablaCorteMatricial td {
+    color: var(--corte-texto);
+    border-color: var(--corte-borde);
+}
+/* =========================================================
+   RESPONSIVE - TABLETAS
+   ========================================================= */
+/* =========================================================
+   ENCABEZADOS FLOTANTES - TABLETAS
+   ========================================================= */
+@media (min-width: 768px) and (max-width: 1199.98px) and (pointer: coarse) {
+    #realizarCorteMinibodega .contenedor-tabla-matricial {
+        max-height: none;
+        overflow-x: auto;
+    }
+}
+
+.encabezado-matricial-flotante {
+    position: fixed;
+    display: none;
+    overflow: hidden;
+    z-index: 100;
+    pointer-events: none;
+}
+
+.encabezado-matricial-flotante .fila-encabezado-flotante {
+    display: flex;
+    width: max-content;
+}
+
+.encabezado-matricial-flotante .celda-encabezado-flotante {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    font-size: 0.875rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.encabezado-matricial-flotante .producto-flotante {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    justify-content: flex-start;
+    padding: 10px;
+}
+
+/* =========================================================
+   RESPONSIVE - CELULARES
+   ========================================================= */
+@media (max-width: 767.98px) {
+    #realizarCorteMinibodega .encabezado-inventario {
+        flex-wrap: wrap;
+    }
+
+    #realizarCorteMinibodega .controles-inventario {
+        width: 100%;
+        justify-content: flex-start;
+    }
+
+    #realizarCorteMinibodega .selector-vista {
+        width: 100%;
+    }
+
+    #realizarCorteMinibodega .selector-vista .btn {
+        flex: 1;
+        min-height: 44px;
+    }
+
+    #realizarCorteMinibodega .resumen-corte {
+        gap: 6px;
+    }
+
+    #realizarCorteMinibodega .indicador-corte {
+        flex-direction: column;
+        justify-content: center;
+        padding: 9px 4px;
+        text-align: center;
+        gap: 5px;
+    }
+
+    #realizarCorteMinibodega .indicador-corte span {
+        font-size: 0.7rem;
+    }
+
+    #realizarCorteMinibodega .indicador-corte strong {
+        font-size: 1.2rem;
+    }
+
+    #realizarCorteMinibodega #tablaCorte tbody .celda-diferencia {
+        grid-column: 1 / -1;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        padding-top: 8px;
+        border-top: 1px solid var(--corte-borde) !important;
+    }
+
+    #realizarCorteMinibodega .leyenda-matricial {
+        gap: 8px 12px;
+    }
+
+    #realizarCorteMinibodega .referencia-matricial {
+        font-size: 0.75rem;
+    }
+
+    #realizarCorteMinibodega .contenedor-tabla-matricial {
+        max-height: 65vh;
+    }
+
+    #realizarCorteMinibodega #tablaCorteMatricial .producto-matricial {
+        min-width: 115px;
+        max-width: 115px;
+        padding: 7px;
+        font-size: 0.8rem;
+    }
+
+    #realizarCorteMinibodega .presentacion-matricial,
+    #realizarCorteMinibodega .celda-matricial {
+        min-width: 115px;
+    }
+
+    #realizarCorteMinibodega .stock-real-matricial input {
+        min-height: 44px;
+        font-size: 1rem;
+    }
+
+    #realizarCorteMinibodega .stock-teorico-matricial {
+        min-height: 44px;
+    }
+
+    #realizarCorteMinibodega .bloque-stock-matricial {
+        padding: 3px;
+    }
+}
+
+
+
+/* =========================================================
+   PROTECCIÓN CONTRA ACTUALIZACIÓN ACCIDENTAL
+   ========================================================= */
+html.corte-en-proceso,
+body.corte-en-proceso {
+    overscroll-behavior-y: none !important;
+}
+
+#realizarCorteMinibodega {
+    overscroll-behavior-y: contain;
+}

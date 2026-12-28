@@ -19,22 +19,15 @@
                 left: 0.8cm;
                 top: 2cm;
                 width: 26.3cm;
-                height: 17.5cm;
-            }
-            @frame pie {
-                -pdf-frame-content: pie-pagina;
-                left: 0.8cm;
-                top: 19.7cm;
-                width: 26.3cm;
-                height: 1.5cm;
+                height: 18.7cm;
             }
         }
 
         body {
             font-family: Helvetica, Arial, sans-serif;
             font-size: {{ tamano_letra }}px;
-            color: #222;
-            line-height: 1.2;
+            color: #222222;
+            line-height: 1.1;
         }
         table {
             border-collapse: collapse;
@@ -49,7 +42,7 @@
         ========================================= */
         .encabezado {
             text-align: center;
-            border-bottom: 1px solid #333;
+            border-bottom: 1px solid #333333;
             padding-bottom: 4px;
         }
         .encabezado h2 {
@@ -68,20 +61,21 @@
         .tabla-inventario {
             width: 100%;
             table-layout: fixed;
-            border: 1px solid #777;
+            border: 1px solid #777777;
         }
         .tabla-inventario th {
             background-color: #bdbdbd;
-            border: 1px solid #888;
-            padding: 5px 6px;
+            border: 1px solid #888888;
+            padding: 4px 6px;
             font-size: 10px;
             font-weight: bold;
             text-align: left;
         }
         .tabla-inventario td {
-            border: 1px solid #bbb;
-            padding: 3px 6px;
-            font-size: 10px;
+            border: 1px solid #bbbbbb;
+            padding: {{ padding_vertical }}px 6px;
+            font-size: {{ tamano_letra }}px;
+            line-height: 1.1;
             vertical-align: middle;
         }
         .tabla-inventario .producto {
@@ -124,47 +118,62 @@
         }
 
         /* =========================================
-           VALOR TOTAL Y FIRMA
+           VALOR TOTAL DEL INVENTARIO
         ========================================= */
+        .contenedor-final {
+            width: 100%;
+            margin-top: 8px;
+        }
+        .celda-contenedor-final {
+            padding: 0;
+            border: none;
+        }
         .pie-tabla {
             width: 100%;
-            margin-bottom: 5px;
         }
         .pie-tabla td {
-            border: 1px solid #333;
-            padding: 4px 6px;
-            background: #f4f6f8;
+            border: 1px solid #333333;
+            padding: 6px 8px;
+            background-color: #f2f2f2;
+            vertical-align: middle;
         }
         .total {
-            font-size: 10px;
+            font-size: 12px;
             font-weight: bold;
+            color: #111111;
         }
         .derecha {
             text-align: right;
         }
-        .firma {
-            text-align: center;
-        }
+
+        /* =========================================
+           FIRMA DEL REPARTIDOR
+        ========================================= */
         .tabla-firma {
             width: 100%;
+            margin-top: 10px;
         }
         .espacio-firma {
             width: 35%;
+            border: none;
         }
         .celda-firma {
             width: 30%;
             text-align: center;
         }
         .linea-firma {
-            border-bottom: 1px solid #333;
-            height: 10px;
+            border-bottom: 1px solid #333333;
+            height: 22px;
         }
         .texto-firma {
-            font-size: 8px;
+            font-size: 10px;
             font-weight: bold;
+            text-align: center;
+            padding-top: 3px;
         }
         .nombre-repartidor {
-            font-size: 8px;
+            font-size: 10px;
+            text-align: center;
         }
         </style>
     </head>
@@ -180,7 +189,7 @@
             </p>
         </div>
         <!-- TABLA ÚNICA DE INVENTARIO -->
-        <table class="tabla-inventario">
+        <table class="tabla-inventario" repeat="1">
             <thead>
                 <tr>
                     <th class="producto">Producto</th>
@@ -230,27 +239,37 @@
                 {% endfor %}
             </tbody>
         </table>
-        <!-- VALOR TOTAL DEL INVENTARIO Y FIRMA -->
-        <div id="pie-pagina">
-            <table class="pie-tabla">
-                <tr>
-                    <td class="total">VALOR TOTAL DEL INVENTARIO</td>
-                    <td class="total derecha">${{ total_inventario|floatformat:2 }} MXN</td>
-                </tr>
-            </table>
-            <div class="firma">
-                <table class="tabla-firma">
-                    <tr>
-                        <td class="espacio-firma"></td>
-                        <td class="celda-firma">
-                            <div class="linea-firma"></div>
-                            <div class="texto-firma">Firma del repartidor</div>
-                            <div class="nombre-repartidor">{{ repartidor }}</div>
-                        </td>
-                        <td class="espacio-firma"></td>
-                    </tr>
-                </table>
-            </div>
-        </div>
+        <!-- VALOR TOTAL Y FIRMA DEL REPARTIDOR -->
+        <table class="contenedor-final">
+            <tr>
+                <td class="celda-contenedor-final">
+                    <!-- VALOR TOTAL DEL INVENTARIO -->
+                    <table class="pie-tabla">
+                        <tr>
+                            <td class="total" width="70%">VALOR TOTAL DEL INVENTARIO</td>
+                            <td class="total derecha" width="30%">${{ total_inventario|floatformat:2 }} MXN</td>
+                        </tr>
+                    </table>
+                    <!-- FIRMA DEL REPARTIDOR -->
+                    <table class="tabla-firma">
+                        <tr>
+                            <td class="espacio-firma"></td>
+                            <td class="celda-firma linea-firma">&nbsp;</td>
+                            <td class="espacio-firma"></td>
+                        </tr>
+                        <tr>
+                            <td></td>
+                            <td class="texto-firma">Firma del repartidor</td>
+                            <td></td>
+                        </tr>
+                        <tr>
+                            <td></td>
+                            <td class="nombre-repartidor">{{ repartidor }}</td>
+                            <td></td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+        </table>
     </body>
 </html>

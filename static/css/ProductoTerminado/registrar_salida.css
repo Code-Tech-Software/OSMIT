@@ -507,3 +507,89 @@ body.dark-mode #registrarSalidaPT .cantidad-input:focus,
     border-color: #ea868f;
     box-shadow: 0 0 0 2px rgba(234, 134, 143, .25);
 }
+
+
+/* =========================================================
+   REVISIÓN OBLIGATORIA DE LA SALIDA
+   ========================================================= */
+
+#confirmModal .revision-salida {
+    padding: 14px;
+    border: 1px solid #e5c76b;
+    border-radius: 8px;
+    background-color: #fff8e1;
+    color: #664d03;
+}
+
+#confirmModal .revision-estado {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: .85rem;
+}
+
+#confirmModal .revision-estado i {
+    font-size: 1rem;
+    flex-shrink: 0;
+}
+
+/* Barra de progreso del temporizador */
+#confirmModal .revision-progreso {
+    height: 6px;
+    background-color: rgba(0, 0, 0, .1);
+}
+
+#confirmModal .revision-progreso .progress-bar {
+    transition: width .25s linear;
+}
+
+/* Botón de confirmación bloqueado */
+#confirmModal #confirmSubmit:disabled {
+    opacity: .55;
+    cursor: not-allowed;
+}
+
+/* Ajustar el resumen cuando existe revisión obligatoria */
+#confirmModal:has(#revisionSalida) #resumenSalida {
+    max-height: min(400px, 40vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+
+/* =========================================================
+   REVISIÓN OBLIGATORIA - MODO OSCURO
+   ========================================================= */
+
+body.dark-mode #confirmModal .revision-salida,
+[data-bs-theme="dark"] #confirmModal .revision-salida {
+    background-color: rgba(255, 193, 7, .08);
+    border-color: #806520;
+    color: #e9d28b;
+}
+
+body.dark-mode #confirmModal .revision-progreso,
+[data-bs-theme="dark"] #confirmModal .revision-progreso {
+    background-color: #49515b;
+}
+
+
+/* =========================================================
+   REVISIÓN OBLIGATORIA - CELULARES
+   ========================================================= */
+
+@media (max-width: 767.98px) {
+
+    #confirmModal .revision-salida {
+        padding: 10px;
+        font-size: .8rem;
+    }
+
+    #confirmModal .revision-estado {
+        font-size: .75rem;
+    }
+
+    #confirmModal:has(#revisionSalida) #resumenSalida {
+        max-height: min(300px, 35vh);
+    }
+}

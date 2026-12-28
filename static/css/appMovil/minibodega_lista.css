@@ -1,0 +1,839 @@
+/* ==========================================================
+   VARIABLES - MODO CLARO
+========================================================== */
+
+#listadoMinibodegas {
+    --mb-superficie: #ffffff;
+    --mb-tarjeta: #f8f9fa;
+    --mb-encabezado: #f1f3f5;
+    --mb-alternado: #f8f9fa;
+    --mb-hover: #e9ecef;
+    --mb-borde: #dee2e6;
+    --mb-texto: #212529;
+    --mb-texto-secundario: #6c757d;
+    --mb-input: #ffffff;
+    --mb-sombra: rgba(0, 0, 0, 0.06);
+
+    width: 100%;
+    min-width: 0;
+    color: var(--mb-texto);
+}
+
+
+/* ==========================================================
+   VARIABLES - MODO OSCURO
+========================================================== */
+
+html[data-bs-theme="dark"] #listadoMinibodegas {
+    --mb-superficie: #17181f;
+    --mb-tarjeta: #20222c;
+    --mb-encabezado: #292c36;
+    --mb-alternado: #242630;
+    --mb-hover: #30333e;
+    --mb-borde: #383b46;
+    --mb-texto: #f1f3f5;
+    --mb-texto-secundario: #b5b9c9;
+    --mb-input: #252933;
+    --mb-sombra: rgba(0, 0, 0, 0.20);
+}
+
+
+/* ==========================================================
+   ENCABEZADO
+========================================================== */
+
+#listadoMinibodegas .section-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+    font-size: 1.1rem;
+    color: var(--mb-texto);
+}
+
+#listadoMinibodegas .section-title .text-secondary {
+    color: var(--mb-texto-secundario) !important;
+}
+
+#listadoMinibodegas .btn-add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 10px 18px;
+    border-radius: 6px;
+}
+
+
+/* ==========================================================
+   CONTENEDOR PRINCIPAL
+========================================================== */
+
+#listadoMinibodegas .custom-card {
+    width: 100%;
+    min-width: 0;
+    padding: 20px;
+    background-color: var(--mb-superficie);
+    border: 1px solid var(--mb-borde);
+    border-radius: 10px;
+    box-shadow: 0 2px 8px var(--mb-sombra);
+    box-sizing: border-box;
+}
+
+#listadoMinibodegas .table-responsive {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+
+/* ==========================================================
+   FILTROS Y SWITCH
+========================================================== */
+
+#listadoMinibodegas .contenedor-filtros {
+    margin-bottom: 20px;
+}
+
+#listadoMinibodegas .form-switch {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0;
+    margin: 0;
+}
+
+#listadoMinibodegas .form-switch .form-check-input {
+    width: 38px;
+    height: 20px;
+    margin: 0;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+#listadoMinibodegas .form-switch .form-check-label {
+    color: var(--mb-texto);
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+
+/* ==========================================================
+   TABLA TRADICIONAL
+========================================================== */
+
+#listadoMinibodegas #bodegasTable {
+    width: 100% !important;
+    margin-bottom: 0;
+    font-size: 0.875rem;
+
+    --bs-table-color: var(--mb-texto);
+    --bs-table-bg: var(--mb-superficie);
+    --bs-table-border-color: var(--mb-borde);
+    --bs-table-striped-color: var(--mb-texto);
+    --bs-table-striped-bg: var(--mb-alternado);
+    --bs-table-hover-color: var(--mb-texto);
+    --bs-table-hover-bg: var(--mb-hover);
+}
+
+#listadoMinibodegas #bodegasTable thead th {
+    padding: 12px 10px;
+    background-color: var(--mb-encabezado);
+    color: var(--mb-texto);
+    border-color: var(--mb-borde);
+    font-weight: 600;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+#listadoMinibodegas #bodegasTable tbody td {
+    padding: 10px;
+    color: var(--mb-texto);
+    border-color: var(--mb-borde);
+    vertical-align: middle;
+}
+
+#listadoMinibodegas #bodegasTable tbody tr:hover > td {
+    background-color: var(--mb-hover);
+    box-shadow: none;
+}
+
+#listadoMinibodegas .truncate-text {
+    max-width: 180px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#listadoMinibodegas #bodegasTable .celda-ruta {
+    font-weight: 600;
+}
+
+
+/* ==========================================================
+   ESTADOS
+========================================================== */
+
+#listadoMinibodegas .badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 75px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+
+/* ==========================================================
+   ACCIONES DE LA TABLA TRADICIONAL
+========================================================== */
+
+#listadoMinibodegas #bodegasTable .acciones-minibodega {
+    align-items: center;
+    flex-wrap: nowrap;
+}
+
+#listadoMinibodegas #bodegasTable .btn-sm {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    flex-shrink: 0;
+    border-radius: 5px;
+}
+
+#listadoMinibodegas #bodegasTable .btn-sm i {
+    font-size: 1rem;
+    line-height: 1;
+}
+
+/* Mostrar únicamente iconos en la tabla */
+#listadoMinibodegas #bodegasTable .texto-accion {
+    display: none;
+}
+
+
+/* ==========================================================
+   DATATABLES - CONTENEDOR
+========================================================== */
+
+#listadoMinibodegas .dt-container {
+    width: 100%;
+    min-width: 0;
+    color: var(--mb-texto);
+}
+
+#listadoMinibodegas .dt-container .dt-layout-row {
+    margin: 14px 0;
+}
+
+#listadoMinibodegas .dt-container .dt-layout-row:first-child {
+    margin-top: 0;
+}
+
+#listadoMinibodegas .dt-container .dt-layout-row:last-child {
+    margin-bottom: 0;
+}
+
+#listadoMinibodegas .dt-container label {
+    color: var(--mb-texto);
+    font-size: 0.875rem;
+}
+
+
+/* ==========================================================
+   DATATABLES - BUSCADOR Y SELECTOR
+========================================================== */
+
+#listadoMinibodegas .dt-container .dt-input {
+    min-height: 38px;
+    padding: 8px 10px;
+    background-color: var(--mb-input);
+    color: var(--mb-texto);
+    border: 1px solid var(--mb-borde);
+    border-radius: 6px;
+    font-size: 0.875rem;
+    outline: none;
+}
+
+#listadoMinibodegas .dt-container .dt-input:focus {
+    border-color: #86b7fe;
+    box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.15);
+}
+
+#listadoMinibodegas .dt-search input {
+    width: 220px;
+    max-width: 100%;
+    margin-left: 8px;
+}
+
+#listadoMinibodegas .dt-length select {
+    margin-right: 8px;
+}
+
+
+/* ==========================================================
+   DATATABLES - INFORMACIÓN Y PAGINACIÓN
+========================================================== */
+
+#listadoMinibodegas .dt-info {
+    color: var(--mb-texto-secundario);
+    font-size: 0.8rem;
+}
+
+#listadoMinibodegas .dt-container .dt-paging .dt-paging-button {
+    min-width: 34px;
+    min-height: 34px;
+    margin: 2px;
+    padding: 6px 9px;
+    color: var(--mb-texto) !important;
+    background: var(--mb-superficie);
+    border: 1px solid var(--mb-borde);
+    border-radius: 5px;
+    box-shadow: none;
+}
+
+#listadoMinibodegas .dt-container .dt-paging .dt-paging-button:hover {
+    color: var(--mb-texto) !important;
+    background: var(--mb-hover) !important;
+    border-color: var(--mb-borde);
+}
+
+#listadoMinibodegas .dt-container .dt-paging .dt-paging-button.current,
+#listadoMinibodegas .dt-container .dt-paging .dt-paging-button.current:hover {
+    color: #ffffff !important;
+    background: #0d6efd !important;
+    border-color: #0d6efd;
+}
+
+#listadoMinibodegas .dt-container .dt-paging .dt-paging-button.disabled,
+#listadoMinibodegas .dt-container .dt-paging .dt-paging-button.disabled:hover {
+    color: var(--mb-texto-secundario) !important;
+    background: var(--mb-superficie) !important;
+    border-color: var(--mb-borde);
+    opacity: 0.45;
+    cursor: default;
+}
+
+
+/* ==========================================================
+   CONTENEDOR DE TARJETAS
+========================================================== */
+
+#listadoMinibodegas .contenedor-tarjetas-minibodegas {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    width: 100%;
+    margin: 16px 0;
+}
+
+/* Respetar el atributo hidden controlado por JavaScript */
+#listadoMinibodegas .contenedor-tarjetas-minibodegas[hidden] {
+    display: none !important;
+}
+
+
+/* ==========================================================
+   TARJETA DE MINI BODEGA
+========================================================== */
+
+#listadoMinibodegas .tarjeta-minibodega {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 16px;
+    background-color: var(--mb-tarjeta);
+    color: var(--mb-texto);
+    border: 1px solid var(--mb-borde);
+    border-radius: 10px;
+    box-sizing: border-box;
+}
+
+
+/* ==========================================================
+   ENCABEZADO DE TARJETA
+========================================================== */
+
+#listadoMinibodegas .tarjeta-encabezado {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--mb-borde);
+}
+
+#listadoMinibodegas .tarjeta-identificacion {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+#listadoMinibodegas .tarjeta-ruta {
+    margin: 0;
+    color: var(--mb-texto);
+    font-size: 1.15rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+#listadoMinibodegas .tarjeta-id {
+    color: var(--mb-texto-secundario);
+    font-size: 0.75rem;
+}
+
+#listadoMinibodegas .tarjeta-estado {
+    flex-shrink: 0;
+}
+
+#listadoMinibodegas .tarjeta-estado .badge {
+    min-width: 65px;
+    padding: 7px 10px;
+    font-size: 0.8rem;
+    border-radius: 7px;
+}
+
+
+/* ==========================================================
+   INFORMACIÓN DE TARJETA
+========================================================== */
+
+#listadoMinibodegas .tarjeta-informacion {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    padding: 4px 0;
+}
+
+#listadoMinibodegas .tarjeta-fila {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--mb-borde);
+}
+
+#listadoMinibodegas .tarjeta-fila:last-child {
+    border-bottom: none;
+}
+
+#listadoMinibodegas .tarjeta-etiqueta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    color: var(--mb-texto-secundario);
+    font-size: 0.875rem;
+    font-weight: 500;
+}
+
+#listadoMinibodegas .tarjeta-etiqueta i {
+    font-size: 1rem;
+}
+
+#listadoMinibodegas .tarjeta-valor {
+    min-width: 0;
+    color: var(--mb-texto);
+    font-size: 0.875rem;
+    font-weight: 500;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+
+/* ==========================================================
+   ACCIONES DE TARJETA
+========================================================== */
+
+#listadoMinibodegas .tarjeta-acciones {
+    margin-top: auto;
+    padding-top: 14px;
+    border-top: 1px solid var(--mb-borde);
+}
+
+#listadoMinibodegas .tarjeta-acciones:empty {
+    display: none;
+}
+
+#listadoMinibodegas .tarjeta-acciones .acciones-minibodega {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px !important;
+}
+
+#listadoMinibodegas .tarjeta-acciones .btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 10px 8px;
+    border-radius: 6px;
+    font-size: 0.875rem;
+    font-weight: 500;
+    white-space: normal;
+}
+
+#listadoMinibodegas .tarjeta-acciones .btn i {
+    font-size: 1rem;
+    line-height: 1;
+}
+
+#listadoMinibodegas .tarjeta-acciones .texto-accion {
+    display: inline;
+}
+
+/* Realizar corte siempre ocupa todo el ancho */
+#listadoMinibodegas .tarjeta-acciones .btn-corte {
+    grid-column: 1 / -1;
+}
+
+/* Si solamente existe un botón, ocupar todo el ancho */
+#listadoMinibodegas .tarjeta-acciones .btn:only-child {
+    grid-column: 1 / -1;
+}
+
+/* Bodega cerrada: detalles y corte ocupan todo el ancho */
+#listadoMinibodegas .tarjeta-acciones .btn-detalles:first-child:nth-last-child(2) {
+    grid-column: 1 / -1;
+}
+
+#listadoMinibodegas .tarjeta-acciones .btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+
+/* ==========================================================
+   MENSAJE SIN REGISTROS
+========================================================== */
+
+#listadoMinibodegas .tarjetas-sin-registros {
+    grid-column: 1 / -1;
+    padding: 30px 15px;
+    color: var(--mb-texto-secundario);
+    text-align: center;
+    border: 1px dashed var(--mb-borde);
+    border-radius: 8px;
+}
+
+#listadoMinibodegas .tarjetas-sin-registros i {
+    display: block;
+    margin-bottom: 10px;
+    font-size: 2rem;
+}
+
+
+/* ==========================================================
+   MODO TARJETAS
+
+   Se activa mediante JavaScript para conservar los controles
+   de búsqueda y paginación de DataTables.
+========================================================== */
+
+#listadoMinibodegas.modo-tarjetas #bodegasTable {
+    display: none !important;
+}
+
+#listadoMinibodegas.modo-tarjetas .table-responsive {
+    overflow: visible;
+}
+
+#listadoMinibodegas.modo-tarjetas .dt-layout-table {
+    display: block;
+    width: 100%;
+    margin: 0;
+}
+
+#listadoMinibodegas.modo-tarjetas .dt-layout-table .dt-layout-cell {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+}
+
+#listadoMinibodegas.modo-tarjetas .dt-layout-row:first-child {
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--mb-borde);
+}
+
+#listadoMinibodegas.modo-tarjetas .dt-info {
+    padding-top: 0;
+}
+
+
+/* ==========================================================
+   TABLETS
+========================================================== */
+
+@media (min-width: 768px) and (max-width: 1199.98px) {
+
+    #listadoMinibodegas .custom-card {
+        padding: 16px;
+    }
+
+    #listadoMinibodegas .contenedor-tarjetas-minibodegas {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+    }
+
+    #listadoMinibodegas .tarjeta-minibodega {
+        padding: 15px;
+    }
+
+    #listadoMinibodegas .tarjeta-ruta {
+        font-size: 1.1rem;
+    }
+
+    #listadoMinibodegas .tarjeta-acciones .btn {
+        min-height: 46px;
+    }
+
+    #listadoMinibodegas .dt-container .dt-input {
+        min-height: 44px;
+    }
+
+    #listadoMinibodegas .dt-search input {
+        width: 180px;
+    }
+
+    #listadoMinibodegas .dt-container .dt-paging .dt-paging-button {
+        min-width: 40px;
+        min-height: 40px;
+    }
+}
+
+
+/* ==========================================================
+   CELULARES
+========================================================== */
+
+@media (max-width: 767.98px) {
+
+    /* Encabezado */
+
+    #listadoMinibodegas .section-title {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 5px;
+        margin-bottom: 18px;
+        font-size: 1.1rem;
+    }
+
+    #listadoMinibodegas .section-title .mx-2 {
+        display: none;
+    }
+
+    #listadoMinibodegas .section-title .text-secondary {
+        font-size: 0.95rem;
+    }
+
+    #listadoMinibodegas .btn-add {
+        width: 100%;
+        min-height: 46px;
+        margin-bottom: 16px !important;
+        font-size: 1rem;
+    }
+
+
+    /* Contenedor principal */
+
+    #listadoMinibodegas .custom-card {
+        padding: 12px;
+        border-radius: 10px;
+    }
+
+
+    /* Switch */
+
+    #listadoMinibodegas .contenedor-filtros {
+        margin-bottom: 24px;
+    }
+
+    #listadoMinibodegas .form-switch .form-check-input {
+        width: 38px;
+        height: 20px;
+    }
+
+    #listadoMinibodegas .form-switch .form-check-label {
+        font-size: 0.9rem;
+    }
+
+
+    /* Controles de DataTables */
+
+    #listadoMinibodegas .dt-container .dt-layout-row {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 16px;
+        margin: 16px 0;
+    }
+
+    #listadoMinibodegas .dt-container .dt-layout-cell {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        text-align: left;
+    }
+
+    #listadoMinibodegas .dt-container .dt-layout-table {
+        margin: 0;
+    }
+
+    #listadoMinibodegas .dt-length {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    #listadoMinibodegas .dt-length select {
+        min-height: 44px;
+        margin: 0;
+        font-size: 0.95rem;
+    }
+
+    #listadoMinibodegas .dt-search {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+    }
+
+    #listadoMinibodegas .dt-search label {
+        flex-shrink: 0;
+        font-weight: 600;
+    }
+
+    #listadoMinibodegas .dt-search input {
+        flex: 1;
+        width: 100%;
+        min-width: 0;
+        min-height: 44px;
+        margin: 0;
+        font-size: 16px;
+    }
+
+
+    /* Tarjetas */
+
+    #listadoMinibodegas .contenedor-tarjetas-minibodegas {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 14px;
+        margin: 14px 0;
+    }
+
+    #listadoMinibodegas .tarjeta-minibodega {
+        padding: 14px;
+    }
+
+    #listadoMinibodegas .tarjeta-ruta {
+        font-size: 1.15rem;
+    }
+
+    #listadoMinibodegas .tarjeta-fila {
+        padding: 12px 0;
+    }
+
+    #listadoMinibodegas .tarjeta-etiqueta,
+    #listadoMinibodegas .tarjeta-valor {
+        font-size: 0.875rem;
+    }
+
+    #listadoMinibodegas .tarjeta-acciones .btn {
+        min-height: 46px;
+        font-size: 0.9rem;
+    }
+
+
+    /* Información y paginación */
+
+    #listadoMinibodegas .dt-info {
+        font-size: 0.8rem;
+        text-align: center;
+    }
+
+    #listadoMinibodegas .dt-paging {
+        width: 100%;
+        text-align: center;
+    }
+
+    #listadoMinibodegas .dt-paging nav {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 4px;
+    }
+
+    #listadoMinibodegas .dt-container .dt-paging .dt-paging-button {
+        min-width: 40px;
+        min-height: 40px;
+        margin: 0;
+    }
+}
+
+
+/* ==========================================================
+   CELULARES PEQUEÑOS
+========================================================== */
+
+@media (max-width: 359.98px) {
+
+    #listadoMinibodegas .custom-card {
+        padding: 8px;
+    }
+
+    #listadoMinibodegas .tarjeta-minibodega {
+        padding: 12px;
+    }
+
+    #listadoMinibodegas .tarjeta-acciones .acciones-minibodega {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #listadoMinibodegas .tarjeta-etiqueta {
+        gap: 5px;
+        font-size: 0.8rem;
+    }
+
+    #listadoMinibodegas .tarjeta-valor {
+        font-size: 0.8rem;
+    }
+}
+
+
+/* ==========================================================
+   DISPOSITIVOS TÁCTILES
+========================================================== */
+
+@media (pointer: coarse) {
+
+    #listadoMinibodegas .tarjeta-acciones .btn {
+        min-height: 46px;
+    }
+
+    #listadoMinibodegas #bodegasTable .btn-sm {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    #listadoMinibodegas .btn-add {
+        min-height: 44px;
+    }
+}

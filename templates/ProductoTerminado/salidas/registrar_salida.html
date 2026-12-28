@@ -12,7 +12,8 @@
           href="{% static 'css/ProductoTerminado/registrar_salida.css' %}">
     <div id="registrarSalidaPT"
          data-url-stock="{% url 'obtener_stock_productos_pt' %}"
-         data-gif-advertencia="{% static 'img/Animacion_de_repartidor.gif' %}">
+         data-gif-advertencia="{% static 'img/Animacion_de_repartidor.gif' %}"
+         data-revision-obligatoria="{{ requiere_revision_obligatoria|yesno:'true,false' }}">
         <div>
             <span class="fw-bold">Inventario</span>
             <span class="mx-2">|</span>
@@ -159,12 +160,38 @@
                 <div class="modal-body">
                     <h6>Resumen de productos seleccionados:</h6>
                     <div id="resumenSalida"></div>
+                    {% if requiere_revision_obligatoria %}
+                        <div id="revisionSalida" class="revision-salida mt-3">
+                            <div class="fw-semibold mb-2">
+                                <i class="bi bi-exclamation-triangle me-1"></i>
+                                Revisión obligatoria
+                            </div>
+                            <div class="small mb-3">
+                                Verifica el destino, la ruta, el modo de aplicación,
+                                los productos y las cantidades antes de registrar
+                                la salida.
+                            </div>
+                            <div class="revision-estado mb-2">
+                                <i class="bi bi-clock" id="iconoTemporizador"></i>
+                                <span id="textoTemporizador">Tiempo de espera: 10 segundos</span>
+                            </div>
+                            <div class="progress revision-progreso mb-3">
+                                <div id="progresoRevision"
+                                     class="progress-bar bg-warning"></div>
+                            </div>
+                            <div class="revision-estado">
+                                <i class="bi bi-arrow-down-circle" id="iconoScrollRevision"></i>
+                                <span id="textoScrollRevision">Desplázate hasta el final del resumen.</span>
+                            </div>
+                        </div>
+                    {% endif %}
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
                     <button type="button"
                             class="btn btn-custom-danger"
-                            id="confirmSubmit">Confirmar y registrar</button>
+                            id="confirmSubmit"
+                            {% if requiere_revision_obligatoria %}disabled{% endif %}>Confirmar y registrar</button>
                 </div>
             </div>
         </div>

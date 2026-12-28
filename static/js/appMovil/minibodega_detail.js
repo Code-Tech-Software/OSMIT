@@ -1,4 +1,3 @@
-
 document.addEventListener('DOMContentLoaded', () => {
     const contenedor = document.getElementById('minibodegaDetail');
     if (!contenedor) return;
@@ -11,17 +10,20 @@ document.addEventListener('DOMContentLoaded', () => {
     // DATATABLES
     // =========================================================
     if (typeof $ !== 'undefined' && $.fn.DataTable) {
-        $('#detalleTable').DataTable({
+        const pantallaCelular = window.matchMedia('(max-width: 767.98px)');
+
+        const dataTable = $('#detalleTable').DataTable({
             pageLength: 25,
-            responsive: true,
+            responsive: false,
+            autoWidth: false,
             ordering: true,
             order: [],
             columnDefs: [
-                { width: "35%", targets: 0 },
-                { width: "15%", targets: 1 },
-                { width: "15%", targets: 2 },
-                { width: "20%", targets: 3 },
-                { width: "15%", targets: 4, orderable: false }
+                { targets: 0 },
+                { targets: 1, className: "text-center" },
+                { targets: 2, className: "text-center" },
+                { targets: 3, className: "text-center", visible: !pantallaCelular.matches },
+                { targets: 4, className: "text-center", orderable: false, searchable: false }
             ],
             language: {
                 decimal: "",
@@ -42,6 +44,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
         });
+
+        // =====================================================
+        // ADAPTAR COLUMNAS SEGÚN EL TAMAÑO DE PANTALLA
+        // =====================================================
+        function actualizarColumnas() {
+            const mostrarActualizacion = !pantallaCelular.matches;
+            if (dataTable.column(3).visible() !== mostrarActualizacion) {
+                dataTable.column(3).visible(mostrarActualizacion, false);
+            }
+            dataTable.columns.adjust().draw(false);
+        }
+
+        pantallaCelular.addEventListener('change', actualizarColumnas);
     }
 
     // =========================================================
@@ -68,7 +83,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
             fetch(`/movil/minibodega/${bodegaId}/abrir/`, {
                 method: 'POST',
-                headers: { 'X-CSRFToken': csrfToken, 'Content-Type': 'application/json' }
+                headers: {
+                    'X-CSRFToken': csrfToken,
+                    'Content-Type': 'application/json'
+                }
             })
                 .then(response => response.json())
                 .then(data => {
@@ -119,7 +137,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
             fetch(`/movil/minibodega/detalle/${detalleId}/regresar/`, {
                 method: 'POST',
-                headers: { 'X-CSRFToken': csrfToken, 'Content-Type': 'application/json' },
+                headers: {
+                    'X-CSRFToken': csrfToken,
+                    'Content-Type': 'application/json'
+                },
                 body: JSON.stringify({ cantidad: parseFloat(result.value) })
             })
                 .then(response => response.json())
@@ -134,4 +155,3 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 });
-

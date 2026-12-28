@@ -39,6 +39,18 @@ $(document).ready(function () {
         pageLength: 50,
         order: [],
         columnDefs: columnas,
+        layout: window.matchMedia('(max-width: 767.98px)').matches ? {
+        top2Start: 'pageLength',
+        topStart: 'search',
+        topEnd: null,
+        bottomStart: 'info',
+        bottomEnd: 'paging'
+    } : {
+        topStart: 'pageLength',
+        topEnd: 'search',
+        bottomStart: 'info',
+        bottomEnd: 'paging'
+    },
         language: {
             decimal: "",
             emptyTable: "No hay productos disponibles",

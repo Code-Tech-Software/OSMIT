@@ -1,16 +1,21 @@
 # =========================================================
 # LIBRERÍAS ESTÁNDAR DE PYTHON
 # =========================================================
+import csv
+import io
 import json
+import logging
 import secrets
 
+from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
+from time import perf_counter
 from uuid import UUID
 
 
 # =========================================================
-# DJANGO - CONFIGURACIÓN Y UTILIDADES
+# DJANGO
 # =========================================================
 from django.conf import settings
 from django.contrib import messages
@@ -21,13 +26,15 @@ from django.db import transaction
 from django.db.models import (
     F, Sum, Exists, OuterRef, DecimalField, ExpressionWrapper
 )
+from django.http import HttpResponse, StreamingHttpResponse
 from django.shortcuts import render, get_object_or_404, redirect
+from django.template.loader import get_template
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime, parse_date
 from django.utils.decorators import method_decorator
 from django.utils.timezone import make_aware, is_naive
 from django.views.decorators.http import require_POST
-from django.views.generic import TemplateView
+from django.views.generic import TemplateView, ListView, DetailView
 
 
 # =========================================================
@@ -38,6 +45,12 @@ from rest_framework.decorators import api_view, permission_classes, throttle_cla
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
+
+
+# =========================================================
+# LIBRERÍAS EXTERNAS
+# =========================================================
+from xhtml2pdf import pisa
 
 
 # =========================================================
@@ -56,7 +69,6 @@ from ProductoTerminado.models import (
 # =========================================================
 from ProductoGranel.views import get_pusher_client
 from Usuario.decorators import requiere_roles, solo_administrador
-from appMovil.services.github_updates import GitHubUpdateError, descargar_apk, obtener_ultima_actualizacion
 
 
 # =========================================================
@@ -74,14 +86,22 @@ from .models import (
     Devolucion,
     DevolucionSustitucion,
     Rotacion,
-    RotacionDetalle
+    RotacionDetalle,
+    ProductoVariacion,
+    Cliente,
+    Ruta
 )
 
 
 # =========================================================
 # APP MOVIL - FORMULARIOS
 # =========================================================
-from .forms import DispositivoForm, FiltroResumenOperacionesForm
+from .forms import (
+    DispositivoForm,
+    FiltroResumenOperacionesForm,
+    CargarCSVForm,
+    FiltroVentasForm
+)
 
 
 # =========================================================
@@ -90,39 +110,115 @@ from .forms import DispositivoForm, FiltroResumenOperacionesForm
 from appMovil.serializers import *
 from .autenticacion_dispositivo import DispositivoActivoPermission
 
-from collections import defaultdict
-from decimal import Decimal
 
-from django.contrib.auth.decorators import login_required
-from django.http import HttpResponse, StreamingHttpResponse
-from django.shortcuts import get_object_or_404
-from django.template.loader import get_template
-from xhtml2pdf import pisa
-
-import csv
-from django.shortcuts import render, redirect
-from django.contrib import messages
-from django.db import transaction
-from .models import  ProductoVariacion
-import csv
-import io
-from django.shortcuts import render, redirect
-from django.contrib import messages
-from .models import Cliente, Ruta
-from .forms import CargarCSVForm
+# =========================================================
+# APP MOVIL - SERVICIO DE ACTUALIZACIONES ANDROID
+# =========================================================
+from appMovil.services.github_updates import (
+    GitHubUpdateError,
+    descargar_apk,
+    obtener_ultima_actualizacion
+)
 
 # Create your views here.
 
+logger_sync = logging.getLogger("osmit.sincronizacion")
+
 class BaseSyncViewSet(viewsets.ModelViewSet):
-    """ViewSet base para sincronizacion con permisos de dispositivos activos."""
+    """ViewSet base para sincronización con permisos de dispositivos activos."""
+
     permission_classes = [DispositivoActivoPermission]
 
     def get_queryset(self):
         """Obtiene el conjunto de registros definido por el ViewSet."""
         queryset = super().get_queryset().all()
-
         return queryset
-   
+
+    def dispatch(self, request, *args, **kwargs):
+        """Registra las operaciones de sincronización de los dispositivos."""
+        inicio = perf_counter()
+
+        try:
+            response = super().dispatch(request, *args, **kwargs)
+
+        except Exception:
+            dispositivo = getattr(
+                getattr(self, "request", None),
+                "dispositivo",
+                None
+            )
+
+            logger_sync.exception(
+                "Acción=SINCRONIZACION_CATALOGO_ERROR | Dispositivo=%r | Dispositivo_ID=%s | Repartidor_ID=%s | Catalogo=%s | Método=%s | Ruta=%s | Tiempo=%.2f ms",
+                dispositivo.codigo if dispositivo else None,
+                dispositivo.pk if dispositivo else None,
+                dispositivo.repartidor_id if dispositivo else None,
+                self.queryset.model.__name__,
+                request.method,
+                request.path,
+                (perf_counter() - inicio) * 1000
+            )
+            raise
+
+        dispositivo = getattr(self.request, "dispositivo", None)
+        tiempo_ms = (perf_counter() - inicio) * 1000
+        codigo_http = response.status_code
+        catalogo = self.queryset.model.__name__
+        accion_viewset = getattr(self, "action", None)
+
+        # Los rechazos de dispositivos ya se registran en el permiso.
+        if dispositivo is None:
+            return response
+
+        if codigo_http >= 500:
+            nivel = logging.ERROR
+            accion = "SINCRONIZACION_CATALOGO_ERROR"
+
+        elif codigo_http >= 400:
+            nivel = logging.WARNING
+            accion = "SINCRONIZACION_CATALOGO_RECHAZADA"
+
+        elif request.method == "GET":
+            nivel = logging.INFO
+            accion = "DESCARGAR_CATALOGO"
+
+        else:
+            nivel = logging.INFO
+            accion = "OPERACION_CATALOGO"
+
+        registros = None
+
+        if request.method == "GET" and 200 <= codigo_http < 300:
+            datos = getattr(response, "data", None)
+
+            if isinstance(datos, list):
+                registros = len(datos)
+
+            elif isinstance(datos, dict):
+                resultados = datos.get("results")
+
+                if isinstance(resultados, list):
+                    registros = len(resultados)
+
+                elif accion_viewset == "retrieve":
+                    registros = 1
+
+        logger_sync.log(
+            nivel,
+            "Acción=%s | Dispositivo=%r | Dispositivo_ID=%s | Repartidor_ID=%s | Catalogo=%s | Operacion=%s | Método=%s | Registros=%s | HTTP=%s | Tiempo=%.2f ms",
+            accion,
+            dispositivo.codigo,
+            dispositivo.pk,
+            dispositivo.repartidor_id,
+            catalogo,
+            accion_viewset,
+            request.method,
+            registros,
+            codigo_http,
+            tiempo_ms
+        )
+
+        return response
 
 class RolViewSet(BaseSyncViewSet):
     """Gestiona la sincronizacion de roles para la sincronizacion."""
@@ -288,48 +384,109 @@ def verificar_pin_admin(request):
 @api_view(['POST'])
 @permission_classes([DispositivoActivoPermission])
 def cerrar_mini_bodega(request):
-    """"
+    """
     Cierra una minibodega y actualiza las existencias finales de sus productos.
-    
+
     Valida las cantidades reportadas, considerando los productos recibidos
-    mediante rotaciones. permite registrar productos nuevos provenientes
-     de rotaciones y realiza el cierre dentro de una transaccion atomica.
-      
+    mediante rotaciones. Permite registrar productos nuevos provenientes
+    de rotaciones y realiza el cierre dentro de una transacción atómica.
+
     Args:
-        reuqest(Request):Solicitud HTTP con el identificador de la 
-        minibodega y las cantidades finales de sus productos.
+        request (Request): Solicitud HTTP con el identificador de la
+            minibodega y las cantidades finales de sus productos.
+
     Returns:
         Response: Confirmación de cierre o detalle de los errores encontrados.
-    
-    ejemplo de solicitud:
-    {
+
+    Ejemplo de solicitud:
+        {
             "mini_bodega_id": 1,
             "productos": [
                 {"producto_variacion_id": 1, "cantidad_actual": 5},
                 {"producto_variacion_id": 2, "cantidad_actual": 0}
             ]
         }
+
+    Ejemplo de respuesta exitosa (HTTP 200):
+        {
+            "message": "Cierre realizado correctamente"
+        }
+
+    Ejemplo de respuesta de error (HTTP 400):
+        {
+            "error": "La mini bodega ya está cerrada"
+        }
     """
+    dispositivo = request.dispositivo
+    codigo_dispositivo = dispositivo.codigo
+    dispositivo_id = dispositivo.pk
+    repartidor_id = dispositivo.repartidor_id
+    inicio = perf_counter()
+
+    mini_bodega_id = None
+    ruta_id = None
+    producto_variacion_id = None
+    etapa = "VALIDAR_SOLICITUD"
+
+    detalles_actualizados = 0
+    detalles_creados = 0
+    cantidad_total_reportada = Decimal('0')
+
+    def registrar_rechazo(motivo, cantidad=None, cantidad_maxima=None):
+        logger_sync.warning(
+            "Acción=CIERRE_MINIBODEGA_RECHAZADO | Dispositivo=%r | Dispositivo_ID=%s | Repartidor_ID=%s | MiniBodega_ID=%s | Ruta_ID=%s | Variacion_ID=%s | Cantidad_reportada=%s | Cantidad_maxima=%s | Motivo=%s | Detalles_procesados=%s | Tiempo=%.2f ms",
+            codigo_dispositivo, dispositivo_id, repartidor_id,
+            mini_bodega_id, ruta_id, producto_variacion_id,
+            cantidad, cantidad_maxima, motivo,
+            detalles_actualizados + detalles_creados,
+            (perf_counter() - inicio) * 1000
+        )
+
     serializer = CerrarMiniBodegaSerializer2(data=request.data)
 
     if not serializer.is_valid():
+        registrar_rechazo("SERIALIZER_INVALIDO")
+
+        logger_sync.warning(
+            "Acción=CIERRE_MINIBODEGA_DATOS_INVALIDOS | Dispositivo=%r | Repartidor_ID=%s | Campos=%s",
+            codigo_dispositivo, repartidor_id,
+            list(serializer.errors.keys())
+        )
+
         return Response(serializer.errors, status=400)
 
     data = serializer.validated_data
     mini_bodega_id = data['mini_bodega_id']
     productos = data['productos']
 
+    logger_sync.info(
+        "Acción=CIERRE_MINIBODEGA_INICIO | Dispositivo=%r | Dispositivo_ID=%s | Repartidor_ID=%s | MiniBodega_ID=%s | Productos_recibidos=%s",
+        codigo_dispositivo, dispositivo_id, repartidor_id,
+        mini_bodega_id, len(productos)
+    )
+
     try:
         with transaction.atomic():
+            etapa = "OBTENER_MINIBODEGA"
+
             try:
                 mini_bodega = MiniBodega.objects.select_for_update().get(id=mini_bodega_id)
             except MiniBodega.DoesNotExist:
+                registrar_rechazo("MINIBODEGA_NO_ENCONTRADA")
                 return Response({"error": "Mini bodega no encontrada"}, status=404)
 
+            ruta_id = mini_bodega.ruta_id
+            estado_anterior = mini_bodega.estado
+
             if not mini_bodega.estado:
+                registrar_rechazo("MINIBODEGA_YA_CERRADA")
                 return Response({"error": "La mini bodega ya está cerrada"}, status=400)
 
-            # Productos recibidos mediante rotaciones
+            # =========================================================
+            # PRODUCTOS RECIBIDOS MEDIANTE ROTACIONES
+            # =========================================================
+            etapa = "CONSULTAR_ROTACIONES"
+
             entradas = {
                 item['producto_variacion_id']: item['total']
                 for item in RotacionDetalle.objects.filter(
@@ -339,25 +496,20 @@ def cerrar_mini_bodega(request):
                 )
             }
 
-            # Productos entregados como sustitución en rotaciones
-            salidas = {
-                item['producto_variacion_id']: item['total']
-                for item in RotacionSustitucion.objects.filter(
-                    rotacion__mini_bodega=mini_bodega
-                ).values('producto_variacion_id').annotate(
-                    total=Sum('cantidad')
-                )
-            }
+            # =========================================================
+            # ACTUALIZAR EXISTENCIAS FINALES
+            # =========================================================
+            etapa = "ACTUALIZAR_EXISTENCIAS"
 
             for item in productos:
                 producto_variacion_id = item['producto_variacion_id']
                 cantidad = Decimal(str(item['cantidad_actual']))
 
                 if cantidad < 0:
+                    registrar_rechazo("CANTIDAD_NEGATIVA", cantidad)
                     return Response({"error": "Cantidad negativa no permitida"}, status=400)
 
                 cantidad_recibida = entradas.get(producto_variacion_id, Decimal('0'))
-                cantidad_entregada = salidas.get(producto_variacion_id, Decimal('0'))
 
                 try:
                     detalle = MiniBodegaDetalle.objects.get(
@@ -368,6 +520,11 @@ def cerrar_mini_bodega(request):
                     cantidad_maxima = detalle.cantidad_inicial + cantidad_recibida
 
                     if cantidad > cantidad_maxima:
+                        registrar_rechazo(
+                            "CANTIDAD_MAYOR_A_LA_PERMITIDA",
+                            cantidad, cantidad_maxima
+                        )
+
                         return Response({
                             "error": (
                                 f"Cantidad mayor a la permitida para el producto "
@@ -378,11 +535,19 @@ def cerrar_mini_bodega(request):
                     detalle.cantidad_actual = cantidad
                     detalle.save()
 
+                    detalles_actualizados += 1
+                    cantidad_total_reportada += cantidad
+
                 except MiniBodegaDetalle.DoesNotExist:
                     # Solo permitir productos nuevos recibidos por rotación
                     cantidad_maxima = cantidad_recibida
 
                     if cantidad_recibida <= 0:
+                        registrar_rechazo(
+                            "PRODUCTO_NO_EXISTENTE_NI_RECIBIDO_POR_ROTACION",
+                            cantidad, cantidad_maxima
+                        )
+
                         return Response({
                             "error": (
                                 f"El producto {producto_variacion_id} no existe "
@@ -391,6 +556,11 @@ def cerrar_mini_bodega(request):
                         }, status=400)
 
                     if cantidad > cantidad_maxima:
+                        registrar_rechazo(
+                            "CANTIDAD_MAYOR_A_LA_RECIBIDA_POR_ROTACION",
+                            cantidad, cantidad_maxima
+                        )
+
                         return Response({
                             "error": (
                                 f"Cantidad mayor a la recibida por rotación "
@@ -406,10 +576,38 @@ def cerrar_mini_bodega(request):
                         cantidad_actual=cantidad
                     )
 
+                    detalles_creados += 1
+                    cantidad_total_reportada += cantidad
+
+            # =========================================================
+            # CERRAR MINIBODEGA
+            # =========================================================
+            etapa = "CERRAR_MINIBODEGA"
+            producto_variacion_id = None
+
             mini_bodega.estado = False
             mini_bodega.save()
 
+            # Registrar cierre exitoso después de confirmar la transacción
+            transaction.on_commit(lambda: logger_sync.info(
+                "Acción=CIERRE_MINIBODEGA_COMPLETADO | Dispositivo=%r | Dispositivo_ID=%s | Repartidor_ID=%s | MiniBodega_ID=%s | Ruta_ID=%s | Estado_anterior=%s | Estado_nuevo=%s | Productos_recibidos=%s | Detalles_actualizados=%s | Detalles_creados=%s | Cantidad_total_reportada=%s | Tiempo=%.2f ms",
+                codigo_dispositivo, dispositivo_id, repartidor_id,
+                mini_bodega_id, ruta_id,
+                estado_anterior, mini_bodega.estado,
+                len(productos), detalles_actualizados, detalles_creados,
+                cantidad_total_reportada,
+                (perf_counter() - inicio) * 1000
+            ), robust=True)
+
     except Exception as e:
+        logger_sync.exception(
+            "Acción=CIERRE_MINIBODEGA_ERROR | Dispositivo=%r | Dispositivo_ID=%s | Repartidor_ID=%s | MiniBodega_ID=%s | Ruta_ID=%s | Variacion_ID=%s | Etapa=%s | Detalles_actualizados_antes_del_error=%s | Detalles_creados_antes_del_error=%s | Tiempo=%.2f ms",
+            codigo_dispositivo, dispositivo_id, repartidor_id,
+            mini_bodega_id, ruta_id, producto_variacion_id,
+            etapa, detalles_actualizados, detalles_creados,
+            (perf_counter() - inicio) * 1000
+        )
+
         return Response({"error": str(e)}, status=400)
 
     return Response({"message": "Cierre realizado correctamente"})
@@ -1045,7 +1243,7 @@ def validar_cantidad_pedido(valor):
 
 # Vista para el listado
 @login_required
-@requiere_roles("Producto Terminado","Recursos Humanos")
+@requiere_roles("Producto Terminado","Recursos Humanos","Producción","Producto a Granel")
 def minibodega_list(request):
     """
     Muestra un listado de todas las Mini Bodegas registradas en el sistema.
@@ -1433,6 +1631,9 @@ def sync_ventas(request):
     ventas = data.get('ventas', [])
     detalles = data.get('detalles', [])
     ventas_cache = {}
+    hubo_omisiones = False
+
+    dispositivo = request.dispositivo
 
     with transaction.atomic():
         # Registrar ventas
@@ -1442,6 +1643,7 @@ def sync_ventas(request):
 
             usuario = Usuario.objects.filter(id=v.get('usuario_id')).first()
             if not usuario:
+                hubo_omisiones = True
                 continue
 
             cliente = Cliente.objects.filter(id=v.get('cliente_id')).first() if v.get('cliente_id') else None
@@ -1454,6 +1656,7 @@ def sync_ventas(request):
             )
 
             if total <= 0:
+                hubo_omisiones = True
                 continue
 
             if tipo == "CONTADO" or credito_por_transferencia:
@@ -1507,8 +1710,17 @@ def sync_ventas(request):
                 nombre_producto=d.get('nombre_producto', 'Producto')
             )
 
-    return Response({"message": "Ventas sincronizadas correctamente"})
+        # Registrar resultado únicamente después de guardar la transacción
+        nivel = logging.WARNING if hubo_omisiones else logging.INFO
+        resultado = "Ventas sincronizadas con registros omitidos" if hubo_omisiones else "Ventas sincronizadas correctamente"
 
+        transaction.on_commit(lambda: logger_sync.log(
+            nivel,
+            "Acción=SYNC_VENTAS | Dispositivo=%r | Repartidor_ID=%s | Resultado=%s",
+            dispositivo.codigo, dispositivo.repartidor_id, resultado
+        ), robust=True)
+
+    return Response({"message": "Ventas sincronizadas correctamente"})
 
 
 @api_view(['POST'])
@@ -1553,11 +1765,11 @@ def sync_abonos(request):
     """
     data = request.data
     abonos = data.get('abonos', [])
+    dispositivo = request.dispositivo
+    hubo_omisiones = False
 
     with transaction.atomic():
-
         for a in abonos:
-
             # Evitar duplicados
             if Abono.objects.filter(uuid=a.get('uuid')).exists():
                 continue
@@ -1565,37 +1777,30 @@ def sync_abonos(request):
             # Verificar venta
             venta = Venta.objects.filter(uuid=a.get('venta_uuid')).first()
             if not venta:
+                hubo_omisiones = True
                 continue
 
             # Impedir abonos en ventas a crédito por transferencia
             if venta.credito_por_transferencia:
-                raise Exception(
-                    f"No se permiten abonos en ventas por transferencia: {venta.uuid}"
-                )
+                raise Exception(f"No se permiten abonos en ventas por transferencia: {venta.uuid}")
 
             # Verificar usuario
             usuario = Usuario.objects.filter(id=a.get('usuario_id')).first()
             if not usuario:
+                hubo_omisiones = True
                 continue
 
             monto = Decimal(str(a.get('monto', 0)))
-
             if monto <= 0:
                 raise Exception(f"Monto inválido en abono {a.get('uuid')}")
 
             # Fecha desde Android
             fecha_str = a.get('fecha')
-
             if fecha_str:
                 try:
                     fecha = datetime.fromisoformat(fecha_str)
-
                     if timezone.is_naive(fecha):
-                        fecha = timezone.make_aware(
-                            fecha,
-                            timezone.get_current_timezone()
-                        )
-
+                        fecha = timezone.make_aware(fecha, timezone.get_current_timezone())
                 except:
                     fecha = timezone.now()
             else:
@@ -1611,29 +1816,22 @@ def sync_abonos(request):
                 fecha=fecha
             )
 
-            # =========================
-            # ACTUALIZAR VENTA
-            # =========================
+            # Actualizar venta
             venta.saldo_pendiente -= monto
 
             if venta.saldo_pendiente <= 0:
                 venta.saldo_pendiente = 0
                 venta.estado_pago = "PAGADO"
-
             elif venta.saldo_pendiente < venta.total:
                 venta.estado_pago = "PARCIAL"
-
             else:
                 venta.estado_pago = "PENDIENTE"
 
             venta.save()
 
-            # =========================
-            # ACTUALIZAR CLIENTE
-            # =========================
+            # Actualizar cliente
             if venta.cliente:
                 cliente = venta.cliente
-
                 cliente.saldo_adeudo -= monto
 
                 if cliente.saldo_adeudo < 0:
@@ -1641,9 +1839,17 @@ def sync_abonos(request):
 
                 cliente.save()
 
-    return Response({
-        "message": "Abonos sincronizados correctamente"
-    })
+        # Registrar resultado de la sincronización
+        nivel = logging.WARNING if hubo_omisiones else logging.INFO
+        resultado = "Abonos sincronizados con registros omitidos" if hubo_omisiones else "Abonos sincronizados correctamente"
+
+        transaction.on_commit(lambda: logger_sync.log(
+            nivel,
+            "Acción=SYNC_ABONOS | Dispositivo=%r | Repartidor_ID=%s | Resultado=%s",
+            dispositivo.codigo, dispositivo.repartidor_id, resultado
+        ), robust=True)
+
+    return Response({"message": "Abonos sincronizados correctamente"})
 
 @api_view(['POST'])
 @permission_classes([DispositivoActivoPermission])
@@ -1731,17 +1937,23 @@ def sync_devoluciones(request):
     detalles = data.get('detalles', [])
     mermas = data.get('mermas', [])
     sustituciones = data.get('sustituciones', [])
+    dispositivo = request.dispositivo
+    hubo_omisiones = False
 
     with transaction.atomic():
-        # =========================
-        # 🔹 1. DEVOLUCIONES
-        # =========================
+        # =========================================================
+        # 1. DEVOLUCIONES
+        # =========================================================
         for d in devoluciones:
             if Devolucion.objects.filter(uuid=d['uuid']).exists():
                 continue
+
             if not Usuario.objects.filter(id=d['usuario_id']).exists():
+                hubo_omisiones = True
                 continue
+
             if not MiniBodega.objects.filter(id=d['mini_bodega_id']).exists():
+                hubo_omisiones = True
                 continue
 
             fecha_str = d.get('fecha')
@@ -1769,14 +1981,15 @@ def sync_devoluciones(request):
                 forma_liquidacion=d.get('forma_liquidacion', 'EFECTIVO')
             )
 
-        # =========================
-        # 🔹 2. DETALLES
-        # =========================
+        # =========================================================
+        # 2. DETALLES
+        # =========================================================
         for det in detalles:
             if DevolucionDetalle.objects.filter(uuid=det['uuid']).exists():
                 continue
 
             devolucion = Devolucion.objects.get(uuid=det['devolucion_uuid'])
+
             DevolucionDetalle.objects.create(
                 uuid=det['uuid'],
                 devolucion=devolucion,
@@ -1784,12 +1997,12 @@ def sync_devoluciones(request):
                 producto_variacion_id=det['producto_variacion_id'],
                 cantidad=det['cantidad'],
                 precio_unitario=det.get('precio_unitario', 0),
-                cambio_por_dinero=det.get('cambio_por_dinero',False)
+                cambio_por_dinero=det.get('cambio_por_dinero', False)
             )
 
-        # =========================
-        # 🔹 3. MERMAS
-        # =========================
+        # =========================================================
+        # 3. MERMAS
+        # =========================================================
         for m in mermas:
             if MiniBodegaDetalleMerma.objects.filter(uuid=m['uuid']).exists():
                 continue
@@ -1807,9 +2020,9 @@ def sync_devoluciones(request):
                 devolucion_uuid=m.get('devolucion_uuid')
             )
 
-        # =========================
-        # 🔹 4. SUSTITUCIONES
-        # =========================
+        # =========================================================
+        # 4. SUSTITUCIONES
+        # =========================================================
         for s in sustituciones:
             if DevolucionSustitucion.objects.filter(uuid=s['uuid']).exists():
                 continue
@@ -1825,6 +2038,7 @@ def sync_devoluciones(request):
 
             if not cantidad.is_finite() or cantidad <= 0:
                 raise ValueError(f"Cantidad inválida en sustitución {s['uuid']}")
+
             if not precio.is_finite() or precio < 0:
                 raise ValueError(f"Precio inválido en sustitución {s['uuid']}")
 
@@ -1838,9 +2052,17 @@ def sync_devoluciones(request):
                 sincronizado=True
             )
 
-    return Response({
-        "message": "Sincronización completada correctamente"
-    })
+        # Registrar resultado de la sincronización
+        nivel = logging.WARNING if hubo_omisiones else logging.INFO
+        resultado = "Devoluciones sincronizadas con registros omitidos" if hubo_omisiones else "Devoluciones sincronizadas correctamente"
+
+        transaction.on_commit(lambda: logger_sync.log(
+            nivel,
+            "Acción=SYNC_DEVOLUCIONES | Dispositivo=%r | Repartidor_ID=%s | Resultado=%s",
+            dispositivo.codigo, dispositivo.repartidor_id, resultado
+        ), robust=True)
+
+    return Response({"message": "Sincronización completada correctamente"})
 
 
 @api_view(['POST'])
@@ -1857,65 +2079,27 @@ def sync_cancelaciones(request):
     total, junto con los productos y cantidades correspondientes.
 
     No modifica el inventario, el adeudo del cliente ni los abonos.
-    Todas las operaciones se ejecutan dentro de una transacción atómica
-    para mantener la integridad de los registros.
-
-    Args:
-        request (Request): Solicitud POST con un cuerpo JSON que contiene
-            las listas de cancelaciones y detalles.
-
-    Returns:
-        Response: Confirmación de la sincronización realizada.
-
-    Raises:
-        CancelacionVenta.DoesNotExist: Si no existe la cancelación
-            referenciada por alguno de los detalles.
-
-    Ejemplo de solicitud:
-        {
-            "cancelaciones": [
-                {
-                    "uuid": "11111111-1111-1111-1111-111111111111",
-                    "venta_uuid": "22222222-2222-2222-2222-222222222222",
-                    "usuario_id": 3,
-                    "mini_bodega_id": 1,
-                    "fecha": "2026-10-03T14:30:00",
-                    "total": 150.00,
-                    "motivo": "Error al registrar la venta"
-                }
-            ],
-            "detalles": [
-                {
-                    "uuid": "33333333-3333-3333-3333-333333333333",
-                    "cancelacion_uuid": "11111111-1111-1111-1111-111111111111",
-                    "producto_variacion_id": 5,
-                    "nombre_producto": "Producto de ejemplo",
-                    "cantidad": 2,
-                    "precio_unitario": 75.00
-                }
-            ]
-        }
-
-    Ejemplo de respuesta:
-        {
-            "message": "Cancelaciones sincronizadas correctamente"
-        }
     """
     data = request.data
     cancelaciones = data.get('cancelaciones', [])
     detalles = data.get('detalles', [])
+    dispositivo = request.dispositivo
+    hubo_omisiones = False
 
     with transaction.atomic():
+        # Registrar cancelaciones
         for c in cancelaciones:
             if CancelacionVenta.objects.filter(uuid=c['uuid']).exists():
                 continue
 
             usuario = Usuario.objects.filter(id=c['usuario_id']).first()
             if not usuario:
+                hubo_omisiones = True
                 continue
 
             mini_bodega = MiniBodega.objects.filter(id=c['mini_bodega_id']).first()
             if not mini_bodega:
+                hubo_omisiones = True
                 continue
 
             fecha_str = c.get('fecha')
@@ -1923,10 +2107,7 @@ def sync_cancelaciones(request):
                 try:
                     fecha = datetime.fromisoformat(fecha_str)
                     if timezone.is_naive(fecha):
-                        fecha = timezone.make_aware(
-                            fecha,
-                            timezone.get_current_timezone()
-                        )
+                        fecha = timezone.make_aware(fecha, timezone.get_current_timezone())
                 except:
                     fecha = timezone.now()
             else:
@@ -1942,6 +2123,7 @@ def sync_cancelaciones(request):
                 motivo=c.get('motivo', '')
             )
 
+        # Registrar detalles de cancelaciones
         for detalle in detalles:
             if CancelacionVentaDetalle.objects.filter(uuid=detalle['uuid']).exists():
                 continue
@@ -1955,6 +2137,7 @@ def sync_cancelaciones(request):
             ).first()
 
             if not producto_variacion:
+                hubo_omisiones = True
                 continue
 
             CancelacionVentaDetalle.objects.create(
@@ -1967,9 +2150,17 @@ def sync_cancelaciones(request):
                 precio_unitario=detalle.get('precio_unitario', 0)
             )
 
-    return Response({
-        "message": "Cancelaciones sincronizadas correctamente"
-    })
+        # Registrar resultado de la sincronización
+        nivel = logging.WARNING if hubo_omisiones else logging.INFO
+        resultado = "Cancelaciones de ventas sincronizadas con registros omitidos" if hubo_omisiones else "Cancelaciones de ventas sincronizadas correctamente"
+
+        transaction.on_commit(lambda: logger_sync.log(
+            nivel,
+            "Acción=SYNC_CANCELACIONES | Dispositivo=%r | Repartidor_ID=%s | Resultado=%s",
+            dispositivo.codigo, dispositivo.repartidor_id, resultado
+        ), robust=True)
+
+    return Response({"message": "Cancelaciones sincronizadas correctamente"})
 
 @api_view(['POST'])
 @permission_classes([DispositivoActivoPermission])
@@ -2044,45 +2235,36 @@ def sync_cancelaciones_devoluciones(request):
         }
     """
     data = request.data
-
     cancelaciones = data.get('cancelaciones', [])
     detalles = data.get('detalles', [])
     sustituciones = data.get('sustituciones', [])
+    dispositivo = request.dispositivo
+    hubo_omisiones = False
 
     with transaction.atomic():
-
+        # =========================================================
+        # 1. CANCELACIONES
+        # =========================================================
         for c in cancelaciones:
-            if CancelacionDevolucion.objects.filter(
-                uuid=c['uuid']
-            ).exists():
+            if CancelacionDevolucion.objects.filter(uuid=c['uuid']).exists():
                 continue
 
-            usuario = Usuario.objects.filter(
-                id=c['usuario_id']
-            ).first()
-
+            usuario = Usuario.objects.filter(id=c['usuario_id']).first()
             if not usuario:
+                hubo_omisiones = True
                 continue
 
-            mini_bodega = MiniBodega.objects.filter(
-                id=c['mini_bodega_id']
-            ).first()
-
+            mini_bodega = MiniBodega.objects.filter(id=c['mini_bodega_id']).first()
             if not mini_bodega:
+                hubo_omisiones = True
                 continue
 
             fecha_str = c.get('fecha')
-
             if fecha_str:
                 try:
                     fecha = datetime.fromisoformat(fecha_str)
-
                     if timezone.is_naive(fecha):
-                        fecha = timezone.make_aware(
-                            fecha,
-                            timezone.get_current_timezone()
-                        )
-
+                        fecha = timezone.make_aware(fecha, timezone.get_current_timezone())
                 except:
                     fecha = timezone.now()
             else:
@@ -2101,10 +2283,11 @@ def sync_cancelaciones_devoluciones(request):
                 forma_liquidacion=c.get('forma_liquidacion', 'EFECTIVO')
             )
 
+        # =========================================================
+        # 2. DETALLES
+        # =========================================================
         for detalle in detalles:
-            if CancelacionDevolucionDetalle.objects.filter(
-                uuid=detalle['uuid']
-            ).exists():
+            if CancelacionDevolucionDetalle.objects.filter(uuid=detalle['uuid']).exists():
                 continue
 
             cancelacion = CancelacionDevolucion.objects.get(
@@ -2116,6 +2299,7 @@ def sync_cancelaciones_devoluciones(request):
             ).first()
 
             if not producto_variacion:
+                hubo_omisiones = True
                 continue
 
             CancelacionDevolucionDetalle.objects.create(
@@ -2126,13 +2310,14 @@ def sync_cancelaciones_devoluciones(request):
                 nombre_producto=detalle['nombre_producto'],
                 cantidad=detalle['cantidad'],
                 precio_unitario=detalle.get('precio_unitario', 0),
-                cambio_por_dinero=detalle.get('cambio_por_dinero',False)
+                cambio_por_dinero=detalle.get('cambio_por_dinero', False)
             )
 
+        # =========================================================
+        # 3. SUSTITUCIONES
+        # =========================================================
         for sustitucion in sustituciones:
-            if CancelacionDevolucionSustitucion.objects.filter(
-                uuid=sustitucion['uuid']
-            ).exists():
+            if CancelacionDevolucionSustitucion.objects.filter(uuid=sustitucion['uuid']).exists():
                 continue
 
             cancelacion = CancelacionDevolucion.objects.get(
@@ -2144,6 +2329,7 @@ def sync_cancelaciones_devoluciones(request):
             ).first()
 
             if not producto_variacion:
+                hubo_omisiones = True
                 continue
 
             CancelacionDevolucionSustitucion.objects.create(
@@ -2153,15 +2339,20 @@ def sync_cancelaciones_devoluciones(request):
                 producto_variacion=producto_variacion,
                 nombre_producto=sustitucion['nombre_producto'],
                 cantidad=sustitucion['cantidad'],
-                precio_unitario=sustitucion.get(
-                    'precio_unitario',
-                    0
-                )
+                precio_unitario=sustitucion.get('precio_unitario', 0)
             )
 
-    return Response({
-        "message": "Cancelaciones de devoluciones sincronizadas correctamente"
-    })
+        # Registrar resultado de la sincronización
+        nivel = logging.WARNING if hubo_omisiones else logging.INFO
+        resultado = "Cancelaciones de devoluciones sincronizadas con registros omitidos" if hubo_omisiones else "Cancelaciones de devoluciones sincronizadas correctamente"
+
+        transaction.on_commit(lambda: logger_sync.log(
+            nivel,
+            "Acción=SYNC_CANCELACIONES_DEVOLUCIONES | Dispositivo=%r | Repartidor_ID=%s | Resultado=%s",
+            dispositivo.codigo, dispositivo.repartidor_id, resultado
+        ), robust=True)
+
+    return Response({"message": "Cancelaciones de devoluciones sincronizadas correctamente"})
 
 
 
@@ -2260,8 +2451,13 @@ def sync_rotaciones(request):
     rotaciones_data = request.data.get('rotaciones', [])
     detalles_data = request.data.get('detalles', [])
     sustituciones_data = request.data.get('sustituciones', [])
+    dispositivo = request.dispositivo
 
     if not isinstance(rotaciones_data, list) or not isinstance(detalles_data, list) or not isinstance(sustituciones_data, list):
+        logger_sync.warning(
+            "Acción=SYNC_ROTACIONES | Dispositivo=%r | Repartidor_ID=%s | Resultado=Formato de datos inválido",
+            dispositivo.codigo, dispositivo.repartidor_id
+        )
         return Response({"error": "Formato de datos inválido"}, status=400)
 
     def convertir_fecha(valor):
@@ -2281,7 +2477,9 @@ def sync_rotaciones(request):
         return numero
 
     try:
-        # ROTACIONES
+        # =========================================================
+        # 1. ROTACIONES
+        # =========================================================
         for item in rotaciones_data:
             diferencia = convertir_decimal(item.get('diferencia_dinero', 0))
             tipo = item.get('tipo_diferencia', 'SIN_DIFERENCIA')
@@ -2311,9 +2509,12 @@ def sync_rotaciones(request):
                 }
             )
 
-        # DETALLES
+        # =========================================================
+        # 2. DETALLES
+        # =========================================================
         for item in detalles_data:
             rotacion = Rotacion.objects.get(uuid=item['rotacion_uuid'])
+
             RotacionDetalle.objects.get_or_create(
                 uuid=item['uuid'],
                 defaults={
@@ -2326,7 +2527,9 @@ def sync_rotaciones(request):
                 }
             )
 
-        # SUSTITUCIONES
+        # =========================================================
+        # 3. SUSTITUCIONES
+        # =========================================================
         for item in sustituciones_data:
             rotacion = Rotacion.objects.get(uuid=item['rotacion_uuid'])
             detalle = RotacionDetalle.objects.get(uuid=item['rotacion_detalle_uuid'])
@@ -2348,6 +2551,12 @@ def sync_rotaciones(request):
                 }
             )
 
+        # Registrar sincronización exitosa
+        transaction.on_commit(lambda: logger_sync.info(
+            "Acción=SYNC_ROTACIONES | Dispositivo=%r | Repartidor_ID=%s | Resultado=Rotaciones sincronizadas correctamente",
+            dispositivo.codigo, dispositivo.repartidor_id
+        ), robust=True)
+
         return Response({
             "message": "Rotaciones sincronizadas correctamente",
             "rotaciones": len(rotaciones_data),
@@ -2357,12 +2566,19 @@ def sync_rotaciones(request):
 
     except (KeyError, ValueError, TypeError, InvalidOperation, Rotacion.DoesNotExist, RotacionDetalle.DoesNotExist) as e:
         transaction.set_rollback(True)
+        logger_sync.warning(
+            "Acción=SYNC_ROTACIONES | Dispositivo=%r | Repartidor_ID=%s | Resultado=Sincronización rechazada | Tipo_error=%s",
+            dispositivo.codigo, dispositivo.repartidor_id, type(e).__name__
+        )
         return Response({"error": str(e)}, status=400)
+
     except Exception as e:
         transaction.set_rollback(True)
+        logger_sync.error(
+            "Acción=SYNC_ROTACIONES | Dispositivo=%r | Repartidor_ID=%s | Resultado=Error de sincronización | Tipo_error=%s",
+            dispositivo.codigo, dispositivo.repartidor_id, type(e).__name__
+        )
         return Response({"error": str(e)}, status=400)
-
-
 
 
 
@@ -2444,10 +2660,17 @@ def sync_cancelaciones_rotaciones(request):
     """
     cancelaciones = request.data.get('cancelaciones', [])
     detalles = request.data.get('detalles', [])
+    dispositivo = request.dispositivo
 
     if not isinstance(cancelaciones, list) or not isinstance(detalles, list):
+        logger_sync.warning(
+            "Acción=SYNC_CANCELACIONES_ROTACIONES | Dispositivo=%r | Repartidor_ID=%s | Resultado=Formato de datos inválido",
+            dispositivo.codigo, dispositivo.repartidor_id
+        )
         return Response({"error": "Formato de datos inválido"}, status=400)
+
     try:
+        # Registrar cancelaciones
         for c in cancelaciones:
             if CancelacionRotacion.objects.filter(uuid=c['uuid']).exists():
                 continue
@@ -2460,6 +2683,7 @@ def sync_cancelaciones_rotaciones(request):
             diferencia = Decimal(str(c.get('diferencia_dinero', 0)))
             tipo = c.get('tipo_diferencia', 'SIN_DIFERENCIA')
             forma = c.get('forma_liquidacion', 'EFECTIVO')
+
             if not diferencia.is_finite() or diferencia < 0:
                 raise ValueError("Diferencia económica inválida")
             if tipo not in ('CLIENTE_PAGO', 'REPARTIDOR_PAGO', 'SIN_DIFERENCIA'):
@@ -2486,6 +2710,7 @@ def sync_cancelaciones_rotaciones(request):
                 created_at=str(c['created_at'])
             )
 
+        # Registrar detalles
         for d in detalles:
             if CancelacionRotacionDetalle.objects.filter(uuid=d['uuid']).exists():
                 continue
@@ -2500,6 +2725,7 @@ def sync_cancelaciones_rotaciones(request):
 
             cantidad = Decimal(str(d['cantidad']))
             precio = Decimal(str(d.get('precio_unitario', 0)))
+
             if not cantidad.is_finite() or cantidad <= 0 or not precio.is_finite() or precio < 0:
                 raise ValueError("Cantidad o precio inválido")
             if d['tipo_movimiento'] not in ('RECIBIDO', 'ENTREGADO'):
@@ -2516,26 +2742,27 @@ def sync_cancelaciones_rotaciones(request):
                 cambio_por_dinero=d.get('cambio_por_dinero', False)
             )
 
+        # Registrar sincronización exitosa
+        transaction.on_commit(lambda: logger_sync.info(
+            "Acción=SYNC_CANCELACIONES_ROTACIONES | Dispositivo=%r | Repartidor_ID=%s | Resultado=Cancelaciones de rotaciones sincronizadas correctamente",
+            dispositivo.codigo, dispositivo.repartidor_id
+        ), robust=True)
+
         return Response({
             "message": "Cancelaciones de rotaciones sincronizadas correctamente",
             "cancelaciones": len(cancelaciones),
             "detalles": len(detalles)
         })
+
     except (KeyError, ValueError, TypeError, InvalidOperation) as e:
         transaction.set_rollback(True)
+        logger_sync.warning(
+            "Acción=SYNC_CANCELACIONES_ROTACIONES | Dispositivo=%r | Repartidor_ID=%s | Resultado=Sincronización rechazada | Tipo_error=%s",
+            dispositivo.codigo, dispositivo.repartidor_id, type(e).__name__
+        )
         return Response({"error": str(e)}, status=400)
-    
 
 
-from django.views.generic import ListView
-from django.db.models import Sum
-from .models import Venta
-from .forms import FiltroVentasForm
-
-
-
-from django.views.generic import DetailView
-from .models import Venta
 
 @method_decorator(login_required,'dispatch')
 @method_decorator(requiere_roles("Producto Terminado","Recursos Humanos"), name='dispatch')
@@ -2641,12 +2868,6 @@ class DetalleVentaView(DetailView):
         context['descuento_coincide'] = descuento_coincide
 
         return context
-
-
-from django.views.generic import ListView, DetailView
-from django.db.models import Sum, F, FloatField
-from .models import Devolucion
-
 
 
 @method_decorator(login_required,'dispatch')
@@ -3427,12 +3648,6 @@ def cargar_clientes_csv(request):
 
 
 
-import csv
-from django.shortcuts import render, redirect
-from django.contrib import messages
-from django.db import transaction
-from .models import  ProductoVariacion
-
 @login_required
 @solo_administrador
 def cargar_productos_csv(request):
@@ -3862,7 +4077,7 @@ def activar_dispositivo_api(request):
 
 
 @login_required
-@requiere_roles("Producto Terminado")
+@requiere_roles("Producto Terminado","Producto a Granel","Producción")
 def realizar_corte_minibodega(request, pk):
     """
     Registra un corte de inventario  para una minibodega.
@@ -3955,7 +4170,7 @@ def realizar_corte_minibodega(request, pk):
 
 
 @login_required
-@requiere_roles("Producto Terminado", "Recursos Humanos")
+@requiere_roles("Producto Terminado", "Recursos Humanos", "Producto a Granel", "Producción")
 def lista_cortes_minibodega(request):
     """
     Muestra los cortes de MiniBodega correspondientes a una fecha.
@@ -4005,7 +4220,7 @@ def lista_cortes_minibodega(request):
 
 
 @login_required
-@requiere_roles("Producto Terminado", "Recursos Humanos")
+@requiere_roles("Producto Terminado", "Recursos Humanos", "Producto a Granel", "Producción")
 def detalle_corte_minibodegas(request, corte_id):
     """
     Muestra el detalle del corte de MiniBodega y calcula
@@ -4040,7 +4255,7 @@ def detalle_corte_minibodegas(request, corte_id):
 
 
 @login_required
-@requiere_roles("Producto Terminado")
+@requiere_roles("Producto Terminado", "Producto a Granel", "Producción")
 def ajustar_inventario_minibodega(request, corte_id):
     """
     Aplica los ajustes de inventario registrados en un corte de minibodega.
@@ -4107,28 +4322,21 @@ def ajustar_inventario_minibodega(request, corte_id):
 
 
 
+
 @login_required
-@requiere_roles("Producto Terminado", "Recursos Humanos")
+@requiere_roles("Producto Terminado", "Recursos Humanos", "Producto a Granel", "Producción")
 def pdf_corte_minibodega(request, corte_id):
     """
     Genera el PDF del corte de inventario de una MiniBodega.
 
-    Consulta las cantidades reales y las diferencias registradas en
-    el corte y ordena primero los productos A y después los B,
-    respetando los IDs establecidos en sus respectivos catálogos.
+    Ordena los productos A y B según sus catálogos y el orden
+    personalizado de presentaciones. Distribuye los productos
+    en dos grupos consecutivos de columnas, mostrando cantidades
+    reales y diferencias de inventario.
 
-    Las presentaciones de cada producto se ordenan de acuerdo con
-    ORDEN_PRESENTACIONES_CORTE_MINIBODEGA, manteniendo el mismo
-    criterio utilizado en el detalle del corte.
-
-    Presenta los productos en una sola tabla de dos grupos de columnas
-    (Producto, Cantidad y Diferencia), distribuyendo consecutivamente
-    los registros entre ambos lados, sin separar los tipos A y B.
-
-    Distingue visualmente los productos mediante fondos blanco y gris,
-    adecuados para impresión monocromática. Resalta las diferencias
-    de inventario y conserva el cálculo del valor monetario total
-    del inventario y la firma del repartidor.
+    Ajusta dinámicamente el tamaño de letra y la separación entre
+    filas según la cantidad de registros, permitiendo la paginación
+    cuando el contenido supera el espacio disponible.
 
     Args:
         request (HttpRequest): Solicitud HTTP autenticada.
@@ -4138,14 +4346,14 @@ def pdf_corte_minibodega(request, corte_id):
         HttpResponse: PDF del corte en formato carta horizontal.
 
     Notes:
-        - Solo incluye productos definidos en PRODUCTOS_A y PRODUCTOS_B.
-        - Respeta el orden personalizado de productos y presentaciones.
-        - Las presentaciones no catalogadas se colocan al final de cada producto.
+        - Solo incluye productos de PRODUCTOS_A y PRODUCTOS_B.
+        - Respeta el orden de productos y presentaciones.
         - Las cantidades corresponden al stock real del corte.
-        - Las diferencias corresponden a los valores registrados en el corte.
-        - Las diferencias iguales a cero se representan mediante un guion.
+        - Las diferencias iguales a cero se muestran con un guion.
+        - Los productos A tienen fondo blanco y los B fondo gris.
         - El valor total utiliza el precio de cada variación.
         - No agrupa productos ni muestra subtotales por precio.
+        - El valor total y la firma aparecen al final del documento.
     """
     corte = get_object_or_404(
         CorteInventarioMiniBodega.objects.select_related(
@@ -4208,20 +4416,18 @@ def pdf_corte_minibodega(request, corte_id):
         })
         total_inventario += variacion.precio * cantidad
 
-    # Ordenar primero A y después B, respetando el orden
-    # personalizado de productos y presentaciones.
+    # Orden personalizado de productos y presentaciones.
     productos.sort(key=lambda p: (
         p["orden"],
         p["orden_presentacion"],
         p["presentacion"].strip().upper()
     ))
 
-    # Dividir los productos en dos mitades consecutivas.
+    # Distribuir los productos en dos mitades consecutivas.
     mitad = (len(productos) + 1) // 2
     izquierda = productos[:mitad]
     derecha = productos[mitad:]
 
-    # Construir las filas de la tabla única.
     filas = [
         {
             "izquierda": izquierda[i],
@@ -4230,12 +4436,32 @@ def pdf_corte_minibodega(request, corte_id):
         for i in range(len(izquierda))
     ]
 
+    # Ajustar el tamaño de la tabla según la cantidad de filas.
+    cantidad_filas = len(filas)
+
+    if cantidad_filas <= 24:
+        tamano_letra = 10
+        padding_vertical = 3
+    elif cantidad_filas <= 28:
+        tamano_letra = 10
+        padding_vertical = 2
+    elif cantidad_filas <= 32:
+        tamano_letra = 10
+        padding_vertical = 1
+    elif cantidad_filas <= 36:
+        tamano_letra = 9
+        padding_vertical = 1
+    else:
+        tamano_letra = 9
+        padding_vertical = 1
+
     context = {
         "corte": corte,
         "filas": filas,
         "total_inventario": total_inventario,
         "repartidor": corte.mini_bodega.usuario,
-        "tamano_letra": 10
+        "tamano_letra": tamano_letra,
+        "padding_vertical": padding_vertical
     }
 
     response = HttpResponse(content_type="application/pdf")
@@ -4246,6 +4472,7 @@ def pdf_corte_minibodega(request, corte_id):
     if resultado.err:
         return HttpResponse("Ocurrió un error al generar el PDF.", status=500)
     return response
+
 
 
 

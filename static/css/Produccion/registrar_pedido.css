@@ -1,0 +1,598 @@
+/* =========================================================
+   VARIABLES Y COLORES
+   ========================================================= */
+#registrarPedidoProduccion {
+    --rp-superficie: #ffffff;
+    --rp-fondo: #f8f9fa;
+    --rp-encabezado: #f1f3f5;
+    --rp-borde: #dee2e6;
+    --rp-texto: #212529;
+    --rp-secundario: #6c757d;
+    --rp-input: #ffffff;
+    --rp-hover: #eef1f4;
+    --rp-cantidad: #198754;
+    --rp-danger: #dc3545;
+    color: var(--rp-texto);
+}
+
+html[data-bs-theme="dark"] #registrarPedidoProduccion {
+    --rp-superficie: #17181f;
+    --rp-fondo: #232631;
+    --rp-encabezado: #292c36;
+    --rp-borde: #343741;
+    --rp-texto: #e9ecef;
+    --rp-secundario: #adb5bd;
+    --rp-input: #242933;
+    --rp-hover: #2d303b;
+    --rp-cantidad: #75b798;
+    --rp-danger: #ea868f;
+}
+
+/* =========================================================
+   CONTENEDOR PRINCIPAL
+   ========================================================= */
+#registrarPedidoProduccion .custom-card {
+    background-color: var(--rp-superficie);
+    border: 1px solid var(--rp-borde);
+    color: var(--rp-texto);
+    border-radius: 10px;
+    padding: 20px;
+}
+
+#registrarPedidoProduccion .section-title {
+    margin-bottom: 15px;
+}
+
+#registrarPedidoProduccion .separador-titulo {
+    color: var(--rp-secundario);
+}
+
+/* =========================================================
+   TABLA DE PRODUCTOS
+   ========================================================= */
+#registrarPedidoProduccion #productosTable {
+    width: 100% !important;
+    table-layout: fixed;
+    margin-bottom: 0;
+    border-color: var(--rp-borde);
+}
+
+#registrarPedidoProduccion .table {
+    --bs-table-color: var(--rp-texto);
+    --bs-table-bg: var(--rp-superficie);
+    --bs-table-border-color: var(--rp-borde);
+    --bs-table-striped-bg: var(--rp-fondo);
+    --bs-table-striped-color: var(--rp-texto);
+    --bs-table-hover-bg: var(--rp-hover);
+    --bs-table-hover-color: var(--rp-texto);
+    color: var(--rp-texto);
+}
+
+#registrarPedidoProduccion .table thead th {
+    background-color: var(--rp-encabezado);
+    color: var(--rp-texto);
+    border-color: var(--rp-borde);
+    font-weight: 600;
+    vertical-align: middle;
+}
+
+#registrarPedidoProduccion .table tbody td {
+    border-color: var(--rp-borde);
+    vertical-align: middle;
+}
+
+#registrarPedidoProduccion #productosTable th,
+#registrarPedidoProduccion #productosTable td {
+    padding: 10px 12px;
+}
+
+#registrarPedidoProduccion #productosTable tbody tr:hover td {
+    background-color: var(--rp-hover);
+    box-shadow: none;
+}
+
+#registrarPedidoProduccion .col-producto {
+    width: 40%;
+}
+
+#registrarPedidoProduccion .col-stock {
+    width: 30%;
+}
+
+#registrarPedidoProduccion .col-cantidad {
+    width: 30%;
+}
+
+#registrarPedidoProduccion .nombre-producto {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+#registrarPedidoProduccion .stock-producto {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+#registrarPedidoProduccion .stock-producto .text-danger {
+    color: var(--rp-danger) !important;
+}
+
+/* =========================================================
+   CAMPOS DEL FORMULARIO
+   ========================================================= */
+#registrarPedidoProduccion .form-control {
+    background-color: var(--rp-input);
+    border: 1px solid var(--rp-borde);
+    color: var(--rp-texto);
+    border-radius: 6px;
+}
+
+#registrarPedidoProduccion .form-control::placeholder {
+    color: var(--rp-secundario);
+    opacity: 0.75;
+}
+
+#registrarPedidoProduccion .form-control:focus {
+    background-color: var(--rp-input);
+    color: var(--rp-texto);
+    border-color: #0d6efd;
+    box-shadow: 0 0 0 0.15rem rgba(13, 110, 253, 0.15);
+}
+
+#registrarPedidoProduccion .form-label {
+    color: var(--rp-texto);
+}
+
+/* =========================================================
+   CANTIDADES A PEDIR
+   ========================================================= */
+#registrarPedidoProduccion .cantidad-container {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+#registrarPedidoProduccion .cantidad-pedido {
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    max-width: 220px;
+    text-align: center;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+#registrarPedidoProduccion .unidad-cantidad {
+    color: var(--rp-secundario);
+    font-size: 0.85rem;
+    white-space: nowrap;
+}
+
+/* Eliminar controles de incremento y decremento */
+#registrarPedidoProduccion .cantidad-pedido::-webkit-inner-spin-button,
+#registrarPedidoProduccion .cantidad-pedido::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+#registrarPedidoProduccion .cantidad-pedido {
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+
+/* Cantidades incorrectas */
+#registrarPedidoProduccion .cantidad-pedido.is-invalid {
+    border-color: var(--rp-danger) !important;
+    box-shadow: 0 0 0 0.15rem rgba(220, 53, 69, 0.15);
+}
+
+/* =========================================================
+   NOTA Y BOTÓN DE REGISTRO
+   ========================================================= */
+#registrarPedidoProduccion #id_nota {
+    width: 100%;
+    min-height: 90px;
+    resize: vertical;
+}
+
+#registrarPedidoProduccion .acciones-pedido {
+    display: flex;
+    justify-content: flex-end;
+}
+
+#registrarPedidoProduccion .acciones-pedido .btn {
+    min-height: 40px;
+    padding: 8px 18px;
+}
+
+/* =========================================================
+   DATATABLES
+   ========================================================= */
+#registrarPedidoProduccion .dt-container {
+    color: var(--rp-texto);
+}
+
+#registrarPedidoProduccion .dt-container .dt-search input,
+#registrarPedidoProduccion .dt-container .dt-length select {
+    background-color: var(--rp-input);
+    border: 1px solid var(--rp-borde);
+    color: var(--rp-texto);
+    border-radius: 6px;
+}
+
+#registrarPedidoProduccion .dt-container .dt-search input:focus,
+#registrarPedidoProduccion .dt-container .dt-length select:focus {
+    outline: none;
+    border-color: #0d6efd;
+    box-shadow: 0 0 0 0.15rem rgba(13, 110, 253, 0.15);
+}
+
+#registrarPedidoProduccion .dt-container .dt-info {
+    color: var(--rp-secundario);
+    font-size: 0.85rem;
+}
+
+#registrarPedidoProduccion .dt-container .dt-paging .dt-paging-button {
+    color: var(--rp-texto) !important;
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: 5px;
+}
+
+#registrarPedidoProduccion .dt-container .dt-paging .dt-paging-button:not(.disabled):hover {
+    background: var(--rp-hover) !important;
+    border-color: var(--rp-borde) !important;
+    color: var(--rp-texto) !important;
+}
+
+#registrarPedidoProduccion .dt-container .dt-paging .dt-paging-button.current,
+#registrarPedidoProduccion .dt-container .dt-paging .dt-paging-button.current:hover {
+    background: #0d6efd !important;
+    border-color: #0d6efd !important;
+    color: #ffffff !important;
+}
+
+#registrarPedidoProduccion .dt-container .dt-paging .dt-paging-button.disabled {
+    color: var(--rp-secundario) !important;
+    opacity: 0.5;
+}
+
+/* =========================================================
+   MODAL DE CONFIRMACIÓN
+   ========================================================= */
+#registrarPedidoProduccion .modal-content {
+    background-color: var(--rp-superficie);
+    color: var(--rp-texto);
+    border: 1px solid var(--rp-borde);
+    border-radius: 10px;
+}
+
+#registrarPedidoProduccion .modal-header,
+#registrarPedidoProduccion .modal-body,
+#registrarPedidoProduccion .modal-footer {
+    background-color: var(--rp-superficie);
+    color: var(--rp-texto);
+    border-color: var(--rp-borde);
+}
+
+#registrarPedidoProduccion .modal-title {
+    font-size: 1.15rem;
+    font-weight: 600;
+    color: var(--rp-texto);
+}
+
+#registrarPedidoProduccion .titulo-resumen {
+    color: var(--rp-texto);
+    font-weight: 600;
+    margin-bottom: 15px;
+}
+
+#registrarPedidoProduccion .modal-footer .btn {
+    min-height: 38px;
+}
+
+/* =========================================================
+   RESUMEN DEL PEDIDO
+   ========================================================= */
+#registrarPedidoProduccion #resumenPedido {
+    color: var(--rp-texto);
+    overflow-wrap: anywhere;
+}
+
+#registrarPedidoProduccion #resumenPedido .resumen-nota,
+#registrarPedidoProduccion #resumenPedido .bg-light {
+    background-color: var(--rp-fondo) !important;
+    color: var(--rp-texto) !important;
+    border: 1px solid var(--rp-borde);
+    border-radius: 6px;
+    padding: 12px;
+    margin-bottom: 15px;
+    overflow-wrap: anywhere;
+}
+
+#registrarPedidoProduccion #resumenPedido .resumen-nota p {
+    margin-bottom: 5px;
+}
+
+#registrarPedidoProduccion #resumenPedido .resumen-nota p:last-child {
+    margin-bottom: 0;
+}
+
+#registrarPedidoProduccion #resumenPedido .table {
+    width: 100%;
+    margin-bottom: 0;
+    border-color: var(--rp-borde);
+}
+
+#registrarPedidoProduccion #resumenPedido .table thead,
+#registrarPedidoProduccion #resumenPedido .table thead.table-light {
+    --bs-table-bg: var(--rp-encabezado);
+    --bs-table-color: var(--rp-texto);
+    --bs-table-border-color: var(--rp-borde);
+    background-color: var(--rp-encabezado) !important;
+    color: var(--rp-texto) !important;
+}
+
+#registrarPedidoProduccion #resumenPedido .table thead th {
+    background-color: var(--rp-encabezado) !important;
+    color: var(--rp-texto) !important;
+    border-color: var(--rp-borde);
+    padding: 10px;
+}
+
+#registrarPedidoProduccion #resumenPedido .table tbody td {
+    background-color: var(--rp-superficie);
+    color: var(--rp-texto);
+    border-color: var(--rp-borde);
+    padding: 10px;
+}
+
+#registrarPedidoProduccion #resumenPedido .table tbody tr:nth-child(odd) td {
+    background-color: var(--rp-fondo);
+}
+
+#registrarPedidoProduccion #resumenPedido .table tbody td.resumen-cantidad {
+    color: var(--rp-cantidad) !important;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* =========================================================
+   RESPONSIVE - TABLET
+   ========================================================= */
+@media (min-width: 768px) and (max-width: 1199.98px) {
+    #registrarPedidoProduccion .custom-card {
+        padding: 15px;
+    }
+
+    #registrarPedidoProduccion #productosTable {
+        font-size: 0.85rem;
+    }
+
+    #registrarPedidoProduccion #productosTable th,
+    #registrarPedidoProduccion #productosTable td {
+        padding: 8px 10px;
+    }
+
+    #registrarPedidoProduccion .cantidad-pedido {
+        max-width: 170px;
+        font-size: 0.85rem;
+    }
+
+    #registrarPedidoProduccion .unidad-cantidad {
+        font-size: 0.8rem;
+    }
+
+    #registrarPedidoProduccion .cantidad-container {
+        gap: 8px;
+    }
+}
+
+/* =========================================================
+   RESPONSIVE - CELULAR
+   ========================================================= */
+@media (max-width: 767.98px) {
+    #registrarPedidoProduccion .custom-card {
+        padding: 12px;
+        border-radius: 8px;
+    }
+
+    #registrarPedidoProduccion .section-title {
+        font-size: 0.95rem;
+    }
+
+    /* Convertir la tabla en tarjetas de productos */
+    #registrarPedidoProduccion #productosTable {
+        display: block;
+        border: none;
+        table-layout: auto;
+        font-size: 0.85rem;
+    }
+
+    #registrarPedidoProduccion #productosTable thead,
+    #registrarPedidoProduccion #productosTable colgroup {
+        display: none;
+    }
+
+    #registrarPedidoProduccion #productosTable tbody {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    #registrarPedidoProduccion #productosTable tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 10px;
+        padding: 12px;
+        background-color: var(--rp-fondo);
+        border: 1px solid var(--rp-borde);
+        border-radius: 8px;
+    }
+
+    #registrarPedidoProduccion #productosTable tbody tr > td,
+    #registrarPedidoProduccion #productosTable tbody tr:nth-of-type(odd) > td,
+    #registrarPedidoProduccion #productosTable tbody tr:hover > td {
+        display: block;
+        width: auto;
+        min-width: 0;
+        padding: 0;
+        background: transparent !important;
+        border: none;
+        box-shadow: none !important;
+        color: var(--rp-texto);
+    }
+
+    #registrarPedidoProduccion #productosTable .col-producto {
+        grid-column: 1 / -1;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--rp-borde);
+        font-size: 0.95rem;
+    }
+
+    #registrarPedidoProduccion .nombre-producto {
+        font-weight: 600;
+    }
+
+    #registrarPedidoProduccion #productosTable td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        margin-bottom: 6px;
+        color: var(--rp-secundario);
+        font-size: 0.75rem;
+        font-weight: 500;
+    }
+
+    #registrarPedidoProduccion .stock-producto {
+        min-height: 36px;
+        font-size: 0.9rem;
+        gap: 4px;
+    }
+
+    #registrarPedidoProduccion .cantidad-container {
+        gap: 6px;
+    }
+
+    #registrarPedidoProduccion .cantidad-pedido {
+        max-width: none;
+        min-height: 36px;
+        font-size: 1rem;
+        padding: 6px;
+    }
+
+    #registrarPedidoProduccion .unidad-cantidad {
+        font-size: 0.75rem;
+    }
+
+    #registrarPedidoProduccion #productosTable .dt-empty {
+        grid-column: 1 / -1;
+        text-align: center;
+        padding: 10px;
+    }
+
+    /* Controles de DataTables */
+    #registrarPedidoProduccion .dt-container .dt-search,
+    #registrarPedidoProduccion .dt-container .dt-length {
+        text-align: left;
+        font-size: 0.8rem;
+    }
+
+    #registrarPedidoProduccion .dt-container .dt-search input {
+        width: 100%;
+        margin-left: 0;
+        margin-top: 5px;
+    }
+
+    #registrarPedidoProduccion .dt-container .dt-info {
+        font-size: 0.75rem;
+        text-align: center;
+    }
+
+    #registrarPedidoProduccion .dt-container .dt-paging {
+        font-size: 0.75rem;
+        text-align: center;
+    }
+
+    /* Nota y botón */
+    #registrarPedidoProduccion #id_nota {
+        font-size: 0.9rem;
+        min-height: 80px;
+    }
+
+    #registrarPedidoProduccion .acciones-pedido .btn {
+        width: 100%;
+        min-height: 42px;
+    }
+
+    /* Modal de confirmación */
+    #registrarPedidoProduccion .modal-dialog {
+        margin: 10px;
+    }
+
+    #registrarPedidoProduccion .modal-title {
+        font-size: 1rem;
+    }
+
+    #registrarPedidoProduccion .modal-header,
+    #registrarPedidoProduccion .modal-body,
+    #registrarPedidoProduccion .modal-footer {
+        padding: 12px;
+    }
+
+    #registrarPedidoProduccion .titulo-resumen {
+        font-size: 0.9rem;
+    }
+
+    #registrarPedidoProduccion #resumenPedido {
+        font-size: 0.8rem;
+    }
+
+    #registrarPedidoProduccion #resumenPedido .table {
+        font-size: 0.75rem;
+    }
+
+    #registrarPedidoProduccion #resumenPedido .table thead th,
+    #registrarPedidoProduccion #resumenPedido .table tbody td {
+        padding: 7px 5px;
+    }
+
+    #registrarPedidoProduccion .modal-footer {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 8px;
+    }
+
+    #registrarPedidoProduccion .modal-footer .btn {
+        flex: 1;
+        font-size: 0.8rem;
+        margin: 0;
+    }
+}
+
+/* =========================================================
+   RESPONSIVE - CELULARES PEQUEÑOS
+   ========================================================= */
+@media (max-width: 359.98px) {
+    #registrarPedidoProduccion #productosTable tbody tr {
+        padding: 10px;
+        gap: 8px;
+    }
+
+    #registrarPedidoProduccion .stock-producto {
+        font-size: 0.8rem;
+    }
+
+    #registrarPedidoProduccion .unidad-cantidad {
+        font-size: 0.7rem;
+    }
+
+    #registrarPedidoProduccion .modal-footer {
+        flex-wrap: wrap;
+    }
+
+    #registrarPedidoProduccion .modal-footer .btn {
+        flex: 1 1 100%;
+    }
+}

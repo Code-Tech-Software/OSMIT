@@ -542,9 +542,9 @@ def lista_pedidos_produccion(request):
     """
     Muestra el listado de pedidos de producción para el área de Producción.
 
-    Obtiene los 100 pedidos de producción más recientes, ordenados
-    por fecha de registro de manera descendente, y los presenta
-    en el listado correspondiente al módulo de Producción.
+    Obtiene los pedidos de producción correspondientes a la fecha
+    seleccionada, ordenados por fecha de registro de manera descendente.
+    Si no se proporciona una fecha, consulta los pedidos del día actual.
 
     Args:
         request (HttpRequest): Solicitud HTTP para consultar
@@ -552,18 +552,42 @@ def lista_pedidos_produccion(request):
 
     Returns:
         HttpResponse: Renderiza el template de Producción con
-            los pedidos obtenidos de la base de datos.
+            los pedidos obtenidos y la fecha seleccionada.
 
     Notes:
         - Requiere autenticación y el rol Producción.
         - Consulta los pedidos registrados en PedidoProduccion.
+        - Por defecto, muestra únicamente los pedidos del día actual.
+        - Permite consultar pedidos de una fecha específica.
         - Ordena los resultados por fecha_pedido descendente.
-        - Limita la consulta a un máximo de 100 pedidos.
-        - No aplica filtros por estado, usuario ni fecha.
+        - No aplica un límite máximo de pedidos.
+        - No aplica filtros por estado ni usuario.
         - No modifica los pedidos ni sus detalles.
     """
-    pedidos = PedidoProduccion.objects.all().order_by('-fecha_pedido')[:100]  # Solo consulta 100
-    return render(request, 'Produccion/lista_pedidos.html', {'pedidos': pedidos})
+    hoy = timezone.localdate()
+    fecha_param = request.GET.get('fecha', '')
+
+    try:
+        fecha_seleccionada = parse_date(fecha_param) if fecha_param else hoy
+    except ValueError:
+        fecha_seleccionada = hoy
+
+    if fecha_seleccionada is None:
+        fecha_seleccionada = hoy
+
+    pedidos = (
+        PedidoProduccion.objects
+        .filter(fecha_pedido__date=fecha_seleccionada)
+        .select_related('usuario')
+        .prefetch_related('detallepedidoproduccion_set__producto_granel')
+        .order_by('-fecha_pedido')
+    )
+
+    return render(request, 'Produccion/lista_pedidos.html', {
+        'pedidos': pedidos,
+        'fecha_seleccionada': fecha_seleccionada,
+        'hoy': hoy
+    })
 
 
 @login_required
@@ -1409,14 +1433,15 @@ def listar_productos_granel(request):
 @requiere_roles("Producto a Granel")
 def editar_producto_granel(request, pk):
     """
-    Permite consultar y editar la información de un producto a granel.
+    Permite consultar y editar la información de un producto a granel
+    sin modificar directamente su stock.
 
     Obtiene el producto correspondiente al identificador proporcionado
     y carga sus datos actuales en el formulario ProductoGranelForm.
 
     Al recibir una solicitud POST, procesa los datos enviados y los
-    archivos adjuntos, valida la información y guarda los cambios
-    realizados sobre el producto existente.
+    archivos adjuntos, valida la información y guarda únicamente los
+    campos modificados, excluyendo el stock del producto.
 
     Si la actualización se completa correctamente, muestra una
     notificación de éxito y redirige al listado de productos a granel.
@@ -1442,21 +1467,41 @@ def editar_producto_granel(request, pk):
         - Procesa archivos adjuntos mediante request.FILES.
         - Actualiza el registro existente mediante instance=producto.
         - Solo guarda los cambios cuando el formulario es válido.
+        - Utiliza update_fields para actualizar únicamente los campos modificados.
+        - Excluye el campo stock de los campos que pueden actualizarse.
+        - Permite consultar el stock actual sin modificarlo.
+        - Evita sobrescribir el stock por movimientos simultáneos de inventario.
+        - El stock debe modificarse mediante entradas, salidas,
+          devoluciones o ajustes de inventario.
         - Muestra una notificación de éxito después de actualizar.
         - No crea un nuevo producto ni elimina el existente.
         - No modifica directamente los lotes asociados al producto.
         - No utiliza una transacción atómica explícita.
     """
     producto = get_object_or_404(ProductoGranel, pk=pk)
+
     if request.method == 'POST':
         form = ProductoGranelForm(request.POST, request.FILES, instance=producto)
+
         if form.is_valid():
-            form.save()
-            messages.success(request, "Producto actualizado correctamente.")  # esto para las notificaciones
+            producto = form.save(commit=False)
+
+            campos_editables = [
+                campo for campo in form.changed_data
+                if campo != 'stock'
+            ]
+
+            if campos_editables:
+                producto.save(update_fields=campos_editables)
+
+            messages.success(request, "Producto actualizado correctamente.")
             return redirect('listar_productos_granel')
     else:
         form = ProductoGranelForm(instance=producto)
-    return render(request, 'ProductoGranel/productos/editar_producto.html', {'form': form})
+
+    return render(request, 'ProductoGranel/productos/editar_producto.html', {
+        'form': form
+    })
 
 
 @login_required
